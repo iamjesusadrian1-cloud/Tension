@@ -13,12 +13,18 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.data.local.PlaylistSummary
+import com.example.data.local.TrackStatsEntity
 import com.example.data.local.UserPreferencesEntity
 import com.example.data.repository.AudioLibraryRepository
 import com.example.model.AudioTrack
+import com.example.model.LibraryStats
+import com.example.model.SongSortOrder
+import com.example.platform.DevicePlatformInfo
+import com.example.platform.PlatformDetector
 import com.example.playback.PlaybackController
 import com.example.playback.PlaybackUiState
 import com.example.ui.theme.AxiomThemePalette
+import kotlin.random.Random
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -43,6 +49,7 @@ enum class LibraryTab(
 
 enum class AxiomDestination {
     HOME,
+    SEARCH,
     PLAYER,
     SETTINGS,
 }
@@ -62,35 +69,52 @@ data class AlbumGroup(
 data class HomeUiState(
     val currentDestination: AxiomDestination = AxiomDestination.HOME,
     val selectedTab: LibraryTab = LibraryTab.SONGS,
+    val platformInfo: DevicePlatformInfo = DevicePlatformInfo(),
     val activePalette: AxiomThemePalette = AxiomThemePalette.NEON_VICE,
     val customAccent: Color? = null,
+    val sortOrder: SongSortOrder = SongSortOrder.ALPHABETICAL_AZ,
     val searchQuery: String = "",
     val hasAudioPermission: Boolean = false,
     val allTracks: List<AudioTrack> = emptyList(),
+    val sortedTracks: List<AudioTrack> = emptyList(),
     val filteredTracks: List<AudioTrack> = emptyList(),
     val playlists: List<PlaylistSummary> = emptyList(),
     val selectedPlaylist: PlaylistSummary? = null,
     val selectedPlaylistTracks: List<AudioTrack> = emptyList(),
     val artists: List<ArtistGroup> = emptyList(),
     val albums: List<AlbumGroup> = emptyList(),
+    val libraryStats: LibraryStats = LibraryStats(),
     val playback: PlaybackUiState = PlaybackUiState(),
 )
 
 private data class LocalUiFilterState(
     val currentDestination: AxiomDestination = AxiomDestination.HOME,
     val selectedTab: LibraryTab = LibraryTab.SONGS,
+    val platformInfo: DevicePlatformInfo = DevicePlatformInfo(),
     val searchQuery: String = "",
     val hasAudioPermission: Boolean = false,
     val selectedPlaylistId: Long? = null,
+    val sortShuffleSeed: Long = System.currentTimeMillis(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = AudioLibraryRepository(application)
-    private val playbackController = PlaybackController(application)
+    private val playbackController = PlaybackController(
+        context = application,
+        onTrackStarted = { track ->
+            viewModelScope.launch { repository.recordTrackStarted(track) }
+        },
+        onListeningElapsed = { track, deltaMs ->
+            viewModelScope.launch { repository.recordListeningProgress(track, deltaMs) }
+        },
+    )
 
     private val localFilterState = MutableStateFlow(
-        LocalUiFilterState(hasAudioPermission = checkAudioPermission()),
+        LocalUiFilterState(
+            platformInfo = PlatformDetector.detect(application),
+            hasAudioPermission = checkAudioPermission(),
+        ),
     )
 
     private val selectedPlaylistTracksFlow = localFilterState
@@ -105,6 +129,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         repository.playlists,
         selectedPlaylistTracksFlow,
         repository.userPreferences,
+        repository.trackStats,
         playbackController.playbackState,
     ) { values ->
         val filter = values[0] as LocalUiFilterState
@@ -115,13 +140,19 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         @Suppress("UNCHECKED_CAST")
         val playlistTracks = values[3] as List<AudioTrack>
         val prefs = values[4] as UserPreferencesEntity
-        val playback = values[5] as PlaybackUiState
+        @Suppress("UNCHECKED_CAST")
+        val statsList = values[5] as List<TrackStatsEntity>
+        val playback = values[6] as PlaybackUiState
+
+        val sortOrder = runCatching { SongSortOrder.valueOf(prefs.sortOrder) }
+            .getOrDefault(SongSortOrder.ALPHABETICAL_AZ)
+        val sortedTracks = sortTracks(tracks, sortOrder, filter.sortShuffleSeed)
 
         val query = filter.searchQuery.trim()
         val filtered = if (query.isEmpty()) {
-            tracks
+            sortedTracks
         } else {
-            tracks.filter {
+            sortedTracks.filter {
                 it.title.contains(query, ignoreCase = true) ||
                     it.artist.contains(query, ignoreCase = true) ||
                     it.album.contains(query, ignoreCase = true)
@@ -146,6 +177,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             }
             .sortedBy { it.name.lowercase() }
 
+        val libraryStats = computeLibraryStats(tracks, statsList)
+
         val palette = runCatching { AxiomThemePalette.valueOf(prefs.paletteName) }
             .getOrDefault(AxiomThemePalette.NEON_VICE)
         val customAccent = prefs.customAccentArgb?.let { Color(it.toInt()) }
@@ -154,23 +187,30 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         HomeUiState(
             currentDestination = filter.currentDestination,
             selectedTab = filter.selectedTab,
+            platformInfo = filter.platformInfo,
             activePalette = palette,
             customAccent = customAccent,
+            sortOrder = sortOrder,
             searchQuery = filter.searchQuery,
             hasAudioPermission = filter.hasAudioPermission,
             allTracks = tracks,
+            sortedTracks = sortedTracks,
             filteredTracks = filtered,
             playlists = playlists,
             selectedPlaylist = selectedPlaylist,
             selectedPlaylistTracks = playlistTracks,
             artists = artists,
             albums = albums,
+            libraryStats = libraryStats,
             playback = playback,
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = HomeUiState(hasAudioPermission = checkAudioPermission()),
+        initialValue = HomeUiState(
+            platformInfo = PlatformDetector.detect(application),
+            hasAudioPermission = checkAudioPermission(),
+        ),
     )
 
     init {
@@ -183,8 +223,75 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun sortTracks(
+        tracks: List<AudioTrack>,
+        order: SongSortOrder,
+        shuffleSeed: Long,
+    ): List<AudioTrack> {
+        if (tracks.isEmpty()) return emptyList()
+        return when (order) {
+            SongSortOrder.ALPHABETICAL_AZ -> tracks.sortedBy { it.title.lowercase() }
+            SongSortOrder.RECENT_FIRST -> {
+                val (known, unknown) = tracks.partition { it.dateAddedMs > 0L }
+                val distinctKnownTimestamps = known.map { it.dateAddedMs }.distinct().size
+                if (known.isEmpty() || (tracks.size > 1 && distinctKnownTimestamps <= 1 && unknown.isEmpty())) {
+                    // Arrival order cannot be distinguished -> fall back to random order
+                    tracks.shuffled(Random(shuffleSeed))
+                } else {
+                    val sortedKnown = known.sortedByDescending { it.dateAddedMs }
+                    val shuffledUnknown = unknown.shuffled(Random(shuffleSeed))
+                    sortedKnown + shuffledUnknown
+                }
+            }
+        }
+    }
+
+    private fun computeLibraryStats(
+        tracks: List<AudioTrack>,
+        stats: List<TrackStatsEntity>,
+    ): LibraryStats {
+        val totalMinutes = stats.sumOf { it.listenedMs } / 60_000L
+        val validArtistStats = stats.filter {
+            it.artist.isNotBlank() && it.artist != "Artista desconocido"
+        }.ifEmpty { stats }
+        val favoriteArtist = validArtistStats
+            .groupBy { it.artist }
+            .maxByOrNull { (_, group) ->
+                group.sumOf { it.listenedMs } * 1000L + group.sumOf { it.playCount }
+            }
+            ?.key
+
+        val validAlbumStats = stats.filter {
+            it.album.isNotBlank() && it.album != "Álbum desconocido" && it.album != "Importados"
+        }.ifEmpty { stats }
+        val topAlbum = validAlbumStats
+            .groupBy { it.album }
+            .maxByOrNull { (_, group) ->
+                group.sumOf { it.listenedMs } * 1000L + group.sumOf { it.playCount }
+            }
+            ?.key
+
+        return LibraryStats(
+            totalSongs = tracks.size,
+            totalMinutesPlayed = totalMinutes,
+            favoriteArtist = favoriteArtist,
+            topAlbum = topAlbum,
+        )
+    }
+
+    fun refreshPlatformInfo() {
+        val detected = PlatformDetector.detect(getApplication())
+        localFilterState.update { it.copy(platformInfo = detected) }
+    }
+
     fun navigateTo(destination: AxiomDestination) {
-        localFilterState.update { it.copy(currentDestination = destination) }
+        localFilterState.update { state ->
+            if (destination != AxiomDestination.SEARCH && state.currentDestination == AxiomDestination.SEARCH) {
+                state.copy(currentDestination = destination, searchQuery = "")
+            } else {
+                state.copy(currentDestination = destination)
+            }
+        }
     }
 
     fun selectTab(tab: LibraryTab) {
@@ -193,6 +300,16 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateSearchQuery(query: String) {
         localFilterState.update { it.copy(searchQuery = query) }
+    }
+
+    fun setSortOrder(order: SongSortOrder) {
+        if (order == SongSortOrder.RECENT_FIRST) {
+            localFilterState.update { it.copy(sortShuffleSeed = System.currentTimeMillis()) }
+        }
+        viewModelScope.launch {
+            val current = repository.userPreferences.first()
+            repository.savePreferences(current.copy(sortOrder = order.name))
+        }
     }
 
     fun onPermissionUpdated(granted: Boolean) {

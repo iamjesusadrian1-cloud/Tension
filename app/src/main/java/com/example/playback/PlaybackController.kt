@@ -37,7 +37,11 @@ data class PlaybackUiState(
     val hasPrevious: Boolean = false,
 )
 
-class PlaybackController(context: Context) {
+class PlaybackController(
+    context: Context,
+    private val onTrackStarted: (AudioTrack) -> Unit = {},
+    private val onListeningElapsed: (AudioTrack, Long) -> Unit = { _, _ -> },
+) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -47,6 +51,7 @@ class PlaybackController(context: Context) {
     private val exoPlayer: ExoPlayer
     private var progressJob: Job? = null
     private var activeQueue: List<AudioTrack> = emptyList()
+    private var lastRecordedStartUri: String? = null
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -60,6 +65,11 @@ class PlaybackController(context: Context) {
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             syncFromPlayer()
+            val current = _playbackState.value.currentTrack
+            if (current != null && current.contentUri != lastRecordedStartUri) {
+                lastRecordedStartUri = current.contentUri
+                onTrackStarted(current)
+            }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -98,6 +108,9 @@ class PlaybackController(context: Context) {
     fun playTrack(track: AudioTrack, queue: List<AudioTrack>) {
         val resolvedQueue = if (queue.any { it.contentUri == track.contentUri }) queue else listOf(track)
         activeQueue = resolvedQueue
+        lastRecordedStartUri = track.contentUri
+        onTrackStarted(track)
+
         _playbackState.update {
             it.copy(
                 currentTrack = track,
@@ -204,6 +217,7 @@ class PlaybackController(context: Context) {
     private fun startProgressTicker() {
         progressJob?.cancel()
         progressJob = scope.launch {
+            var accumulatedMs = 0L
             while (isActive) {
                 if (exoPlayer.isPlaying) {
                     val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
@@ -215,6 +229,14 @@ class PlaybackController(context: Context) {
                             durationMs = dur,
                             isPlaying = true,
                         )
+                    }
+                    accumulatedMs += 250L
+                    if (accumulatedMs >= 1000L) {
+                        val track = _playbackState.value.currentTrack
+                        if (track != null) {
+                            onListeningElapsed(track, accumulatedMs)
+                        }
+                        accumulatedMs = 0L
                     }
                 }
                 delay(250L)

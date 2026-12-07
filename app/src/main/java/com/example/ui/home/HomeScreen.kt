@@ -1,50 +1,48 @@
 package com.example.ui.home
 
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
-import androidx.compose.material3.TabRowDefaults
-import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,9 +51,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -76,6 +71,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
+    onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenPlayer: () -> Unit,
     onOpenTrackControls: (AudioTrack) -> Unit,
@@ -86,13 +82,8 @@ fun HomeScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
-    val searchFocusRequester = remember { FocusRequester() }
-    var isSearchActive by remember { mutableStateOf(false) }
-
-    BackHandler(enabled = isSearchActive) {
-        isSearchActive = false
-        viewModel.updateSearchQuery("")
-    }
+    var showStatsDialog by remember { mutableStateOf(false) }
+    var isSortMenuOpen by remember { mutableStateOf(false) }
 
     val permissionDeniedMessage = stringResource(R.string.msg_permission_denied)
 
@@ -123,11 +114,7 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(isSearchActive) {
-        if (isSearchActive) {
-            runCatching { searchFocusRequester.requestFocus() }
-        }
-    }
+
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -153,132 +140,143 @@ fun HomeScreen(
                         titleContentColor = MaterialTheme.colorScheme.onBackground,
                         actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     ),
-                    navigationIcon = {
-                        if (isSearchActive) {
-                            IconButton(
-                                onClick = {
-                                    isSearchActive = false
-                                    viewModel.updateSearchQuery("")
-                                },
-                                modifier = Modifier.testTag("close_search_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = stringResource(R.string.cd_back),
-                                )
-                            }
-                        }
-                    },
                     title = {
-                        if (isSearchActive) {
-                            TextField(
-                                value = uiState.searchQuery,
-                                onValueChange = viewModel::updateSearchQuery,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.ic_axiom_logo),
+                                contentDescription = stringResource(R.string.cd_app_logo),
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(searchFocusRequester)
-                                    .testTag("song_search_bar"),
-                                singleLine = true,
-                                placeholder = {
-                                    Text(
-                                        text = stringResource(R.string.search_placeholder),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                },
-                                colors = TextFieldDefaults.colors(
-                                    focusedContainerColor = Color.Transparent,
-                                    unfocusedContainerColor = Color.Transparent,
-                                    focusedIndicatorColor = Color.Transparent,
-                                    unfocusedIndicatorColor = Color.Transparent,
-                                    focusedTextColor = MaterialTheme.colorScheme.onBackground,
-                                    unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
-                                    cursorColor = MaterialTheme.colorScheme.primary,
-                                ),
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(
+                                        width = 1.dp,
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                                        shape = RoundedCornerShape(10.dp),
+                                    ),
                             )
-                        } else {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Image(
-                                    painter = painterResource(R.drawable.ic_axiom_logo),
-                                    contentDescription = stringResource(R.string.cd_app_logo),
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .border(
-                                            width = 1.dp,
-                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                                            shape = RoundedCornerShape(10.dp),
-                                        ),
-                                )
 
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                 Text(
                                     text = stringResource(R.string.app_name),
-                                    style = MaterialTheme.typography.titleLarge,
+                                    style = MaterialTheme.typography.titleMedium,
                                     fontFamily = FontFamily.SansSerif,
                                     fontWeight = FontWeight.Bold,
                                     fontStyle = FontStyle.Italic,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+
+                                Row(
+                                    modifier = Modifier.testTag("platform_badge"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (uiState.platformInfo.isTv) {
+                                            Icons.Rounded.Tv
+                                        } else {
+                                            Icons.Rounded.Smartphone
+                                        },
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            if (uiState.platformInfo.isTv) {
+                                                R.string.platform_badge_tv
+                                            } else {
+                                                R.string.platform_badge_smartphone
+                                            },
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
                     },
                     actions = {
-                        if (isSearchActive) {
-                            if (uiState.searchQuery.isNotEmpty()) {
-                                IconButton(
-                                    onClick = { viewModel.updateSearchQuery("") },
-                                    modifier = Modifier.testTag("clear_search_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = stringResource(R.string.cd_clear_search),
-                                    )
-                                }
-                            }
-                        } else {
-                            IconButton(
-                                onClick = {
-                                    isSearchActive = true
-                                    viewModel.selectTab(LibraryTab.SONGS)
+                        IconButton(
+                            onClick = { showStatsDialog = true },
+                            modifier = Modifier.testTag("stats_button"),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_stats_chart),
+                                contentDescription = stringResource(R.string.cd_stats),
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                isSortMenuOpen = false
+                                onOpenSearch()
+                            },
+                            modifier = Modifier.testTag("search_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = stringResource(R.string.cd_search),
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                viewModel.selectTab(LibraryTab.SONGS)
+                                isSortMenuOpen = !isSortMenuOpen
+                            },
+                            modifier = Modifier.testTag("sort_filter_button"),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_sort_filter),
+                                contentDescription = stringResource(R.string.cd_sort_filter),
+                                tint = if (isSortMenuOpen) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
                                 },
-                                modifier = Modifier.testTag("search_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Search,
-                                    contentDescription = stringResource(R.string.cd_search),
-                                )
-                            }
-                            IconButton(
-                                onClick = onOpenSettings,
-                                modifier = Modifier.testTag("settings_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Settings,
-                                    contentDescription = stringResource(R.string.cd_settings),
-                                )
-                            }
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                isSortMenuOpen = false
+                                onOpenSettings()
+                            },
+                            modifier = Modifier.testTag("settings_button"),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_settings_hex),
+                                contentDescription = stringResource(R.string.cd_settings),
+                                modifier = Modifier.size(22.dp),
+                            )
                         }
                     },
                 )
 
                 LibraryTabRow(
                     selectedTab = uiState.selectedTab,
-                    onTabSelected = viewModel::selectTab,
+                    onTabSelected = { tab ->
+                        if (tab != LibraryTab.SONGS) {
+                            isSortMenuOpen = false
+                        }
+                        viewModel.selectTab(tab)
+                    },
                 )
             }
         },
     ) { innerPadding ->
         val hasMiniPlayer = uiState.playback.currentTrack != null
+        val tvOverscanHorizontal = if (uiState.platformInfo.isTv) 24.dp else 0.dp
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .padding(horizontal = tvOverscanHorizontal),
         ) {
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -292,18 +290,17 @@ fun HomeScreen(
                     when (tab) {
                         LibraryTab.SONGS -> {
                             SongListScreen(
-                                tracks = uiState.filteredTracks,
+                                tracks = uiState.sortedTracks,
                                 allTracksCount = uiState.allTracks.size,
-                                searchQuery = uiState.searchQuery,
+                                currentSortOrder = uiState.sortOrder,
+                                isSortMenuOpen = isSortMenuOpen,
                                 currentPlayingUri = uiState.playback.currentTrack?.contentUri,
                                 isPlaying = uiState.playback.isPlaying,
                                 hasMiniPlayer = hasMiniPlayer,
-                                onClearSearch = {
-                                    viewModel.updateSearchQuery("")
-                                    isSearchActive = false
-                                },
+                                onSelectSortOrder = viewModel::setSortOrder,
+                                onDismissSortMenu = { isSortMenuOpen = false },
                                 onTrackClick = { track ->
-                                    viewModel.playTrack(track, uiState.filteredTracks)
+                                    viewModel.playTrack(track, uiState.sortedTracks)
                                 },
                                 onMoreClick = onOpenTrackControls,
                                 onScanDeviceClick = {
@@ -370,6 +367,13 @@ fun HomeScreen(
             )
         }
     }
+
+    if (showStatsDialog) {
+        StatsDialog(
+            stats = uiState.libraryStats,
+            onDismiss = { showStatsDialog = false },
+        )
+    }
 }
 
 @Composable
@@ -379,52 +383,58 @@ private fun LibraryTabRow(
     modifier: Modifier = Modifier,
 ) {
     val tabs = LibraryTab.entries
-    val selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0)
 
-    TabRow(
-        selectedTabIndex = selectedIndex,
+    LazyRow(
         modifier = modifier
             .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
             .testTag("library_tab_row"),
-        containerColor = MaterialTheme.colorScheme.background,
-        contentColor = MaterialTheme.colorScheme.primary,
-        indicator = { tabPositions ->
-            if (selectedIndex < tabPositions.size) {
-                TabRowDefaults.SecondaryIndicator(
-                    modifier = Modifier
-                        .tabIndicatorOffset(tabPositions[selectedIndex])
-                        .padding(horizontal = 16.dp)
-                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)),
-                    height = 3.dp,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-        },
-        divider = {
-            HorizontalDivider(
-                thickness = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant,
-            )
-        },
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        tabs.forEach { tab ->
+        items(tabs, key = { it.name }) { tab ->
             val selected = tab == selectedTab
-            Tab(
-                selected = selected,
-                onClick = { onTabSelected(tab) },
-                modifier = Modifier.testTag(tab.testTag),
-                selectedContentColor = MaterialTheme.colorScheme.primary,
-                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                text = {
+            val containerColor by animateColorAsState(
+                targetValue = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                label = "tab_pill_bg",
+            )
+            val labelColor by animateColorAsState(
+                targetValue = if (selected) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                label = "tab_pill_text",
+            )
+
+            Surface(
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 42.dp)
+                    .clip(CircleShape)
+                    .clickable { onTabSelected(tab) }
+                    .testTag(tab.testTag),
+                shape = CircleShape,
+                color = containerColor,
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Text(
                         text = stringResource(tab.titleRes),
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                        color = labelColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                },
-            )
+                }
+            }
         }
     }
 }

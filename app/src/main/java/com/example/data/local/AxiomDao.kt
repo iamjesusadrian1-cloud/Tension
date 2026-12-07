@@ -62,3 +62,15 @@ interface UserPreferencesDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPreferences(preferences: UserPreferencesEntity)
 }
+
+@Dao
+interface TrackStatsDao {
+    @Query("SELECT * FROM track_stats")
+    fun observeAllStats(): Flow<List<TrackStatsEntity>>
+
+    @Query("SELECT * FROM track_stats WHERE contentUri = :contentUri LIMIT 1")
+    suspend fun getStat(contentUri: String): TrackStatsEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertStat(stat: TrackStatsEntity)
+}

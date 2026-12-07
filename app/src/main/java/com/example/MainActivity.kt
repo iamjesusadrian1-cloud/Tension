@@ -1,11 +1,13 @@
 package com.example
 
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -25,6 +27,7 @@ import com.example.model.AudioTrack
 import com.example.ui.home.AxiomDestination
 import com.example.ui.home.HomeScreen
 import com.example.ui.home.HomeViewModel
+import com.example.ui.home.SearchScreen
 import com.example.ui.home.SelectPlaylistDialog
 import com.example.ui.player.AudioControlsBottomSheet
 import com.example.ui.player.PlayerScreen
@@ -33,6 +36,8 @@ import com.example.ui.theme.AxiomPlayerTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val homeViewModel: HomeViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -40,7 +45,6 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         setContent {
-            val homeViewModel: HomeViewModel = viewModel()
             val uiState by homeViewModel.uiState.collectAsStateWithLifecycle()
             val snackbarHostState = remember { SnackbarHostState() }
             val coroutineScope = rememberCoroutineScope()
@@ -73,6 +77,9 @@ class MainActivity : ComponentActivity() {
                     when (destination) {
                         AxiomDestination.HOME -> {
                             HomeScreen(
+                                onOpenSearch = {
+                                    homeViewModel.navigateTo(AxiomDestination.SEARCH)
+                                },
                                 onOpenSettings = {
                                     homeViewModel.navigateTo(AxiomDestination.SETTINGS)
                                 },
@@ -86,6 +93,29 @@ class MainActivity : ComponentActivity() {
                                 },
                                 snackbarHostState = snackbarHostState,
                                 viewModel = homeViewModel,
+                            )
+                        }
+
+                        AxiomDestination.SEARCH -> {
+                            SearchScreen(
+                                searchQuery = uiState.searchQuery,
+                                allTracksCount = uiState.allTracks.size,
+                                matchingTracks = uiState.filteredTracks,
+                                playbackState = uiState.playback,
+                                onSearchQueryChange = homeViewModel::updateSearchQuery,
+                                onTrackClick = { track ->
+                                    homeViewModel.playTrack(track, uiState.filteredTracks)
+                                },
+                                onMoreClick = { track ->
+                                    audioSheetState = AudioSheetState(track = track, showTrackActions = true)
+                                },
+                                onOpenPlayer = {
+                                    if (uiState.playback.currentTrack != null) {
+                                        homeViewModel.navigateTo(AxiomDestination.PLAYER)
+                                    }
+                                },
+                                onTogglePlayPause = homeViewModel::togglePlayPause,
+                                onBack = { homeViewModel.navigateTo(AxiomDestination.HOME) },
                             )
                         }
 
@@ -110,6 +140,7 @@ class MainActivity : ComponentActivity() {
 
                         AxiomDestination.SETTINGS -> {
                             SettingsScreen(
+                                platformInfo = uiState.platformInfo,
                                 activePalette = uiState.activePalette,
                                 customAccent = uiState.customAccent,
                                 onSelectPalette = homeViewModel::selectPalette,
@@ -169,6 +200,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        homeViewModel.refreshPlatformInfo()
+    }
+
+    override fun onStop() {
+        if (homeViewModel.uiState.value.platformInfo.isTv && homeViewModel.uiState.value.playback.isPlaying) {
+            homeViewModel.togglePlayPause()
+        }
+        super.onStop()
     }
 }
 

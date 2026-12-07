@@ -4,6 +4,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.example.model.SongSortOrder
 import com.example.ui.theme.AxiomThemePalette
 
 @Entity(tableName = "playlists")
@@ -55,4 +56,15 @@ data class UserPreferencesEntity(
     val customAccentArgb: Long? = null,
     val playbackSpeed: Float = 1.0f,
     val pitchSemitones: Float = 0.0f,
+    val sortOrder: String = SongSortOrder.ALPHABETICAL_AZ.name,
+)
+
+@Entity(tableName = "track_stats")
+data class TrackStatsEntity(
+    @PrimaryKey val contentUri: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val playCount: Int = 0,
+    val listenedMs: Long = 0L,
 )

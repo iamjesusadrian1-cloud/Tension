@@ -2,6 +2,11 @@ package com.example.model
 
 import java.util.Locale
 
+enum class SongSortOrder {
+    ALPHABETICAL_AZ,
+    RECENT_FIRST,
+}
+
 data class AudioTrack(
     val id: String,
     val contentUri: String,
@@ -10,6 +15,14 @@ data class AudioTrack(
     val album: String,
     val durationMs: Long,
     val albumArtUri: String? = null,
+    val dateAddedMs: Long = 0L,
+)
+
+data class LibraryStats(
+    val totalSongs: Int = 0,
+    val totalMinutesPlayed: Long = 0L,
+    val favoriteArtist: String? = null,
+    val topAlbum: String? = null,
 )
 
 fun formatDuration(durationMs: Long): String {

@@ -12,6 +12,7 @@ import com.example.data.local.ImportedTrackEntity
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.PlaylistSummary
 import com.example.data.local.PlaylistTrackEntity
+import com.example.data.local.TrackStatsEntity
 import com.example.data.local.UserPreferencesEntity
 import com.example.model.AudioTrack
 import java.io.File
@@ -28,6 +29,7 @@ class AudioLibraryRepository(private val context: Context) {
     private val playlistDao = database.playlistDao()
     private val importedTrackDao = database.importedTrackDao()
     private val preferencesDao = database.userPreferencesDao()
+    private val trackStatsDao = database.trackStatsDao()
 
     private val mediaStoreTracks = MutableStateFlow<List<AudioTrack>>(emptyList())
 
@@ -49,6 +51,7 @@ class AudioLibraryRepository(private val context: Context) {
                     album = entity.album,
                     durationMs = entity.durationMs,
                     albumArtUri = entity.albumArtUri,
+                    dateAddedMs = entity.importedAt,
                 )
             }
         }
@@ -60,6 +63,8 @@ class AudioLibraryRepository(private val context: Context) {
     val userPreferences: Flow<UserPreferencesEntity> = preferencesDao
         .observePreferences()
         .map { it ?: UserPreferencesEntity() }
+
+    val trackStats: Flow<List<TrackStatsEntity>> = trackStatsDao.observeAllStats()
 
     suspend fun refreshMediaStore() {
         val loaded = withContext(Dispatchers.IO) {
@@ -83,6 +88,35 @@ class AudioLibraryRepository(private val context: Context) {
             importedTrackDao.upsertTracks(entities)
         }
         entities.size
+    }
+
+    suspend fun recordTrackStarted(track: AudioTrack) {
+        val existing = trackStatsDao.getStat(track.contentUri)
+        trackStatsDao.upsertStat(
+            TrackStatsEntity(
+                contentUri = track.contentUri,
+                title = track.title,
+                artist = track.artist,
+                album = track.album,
+                playCount = (existing?.playCount ?: 0) + 1,
+                listenedMs = existing?.listenedMs ?: 0L,
+            ),
+        )
+    }
+
+    suspend fun recordListeningProgress(track: AudioTrack, deltaMs: Long) {
+        if (deltaMs <= 0L) return
+        val existing = trackStatsDao.getStat(track.contentUri)
+        trackStatsDao.upsertStat(
+            TrackStatsEntity(
+                contentUri = track.contentUri,
+                title = track.title,
+                artist = track.artist,
+                album = track.album,
+                playCount = existing?.playCount ?: 1,
+                listenedMs = (existing?.listenedMs ?: 0L) + deltaMs,
+            ),
+        )
     }
 
     suspend fun createPlaylist(name: String): Long {
@@ -116,6 +150,7 @@ class AudioLibraryRepository(private val context: Context) {
                     album = item.album,
                     durationMs = item.durationMs,
                     albumArtUri = item.albumArtUri,
+                    dateAddedMs = item.addedAt,
                 )
             }
         }
@@ -139,6 +174,7 @@ class AudioLibraryRepository(private val context: Context) {
             MediaStore.Audio.Media.ALBUM,
             MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.DURATION,
+            MediaStore.Audio.Media.DATE_ADDED,
         )
         val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
         val sortOrder = "${MediaStore.Audio.Media.TITLE} ASC"
@@ -158,6 +194,7 @@ class AudioLibraryRepository(private val context: Context) {
                 val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
                 val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
                 val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+                val dateAddedCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED)
 
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
@@ -180,6 +217,7 @@ class AudioLibraryRepository(private val context: Context) {
                     }
                     val albumId = cursor.getLong(albumIdCol)
                     val artUri = ContentUris.withAppendedId(albumArtBase, albumId).toString()
+                    val dateAddedSec = if (dateAddedCol >= 0) cursor.getLong(dateAddedCol) else 0L
 
                     tracks.add(
                         AudioTrack(
@@ -190,6 +228,7 @@ class AudioLibraryRepository(private val context: Context) {
                             album = album,
                             durationMs = duration,
                             albumArtUri = artUri,
+                            dateAddedMs = if (dateAddedSec > 0L) dateAddedSec * 1000L else 0L,
                         ),
                     )
                 }
