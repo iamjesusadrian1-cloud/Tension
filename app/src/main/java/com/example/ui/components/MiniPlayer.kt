@@ -8,6 +8,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -109,6 +112,8 @@ fun MiniPlayer(
     playbackState: PlaybackUiState,
     onTogglePlayPause: () -> Unit,
     onClick: () -> Unit = {},
+    onSwipeDrag: (Float) -> Unit = {},
+    onSwipeEnd: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val track: AudioTrack? = playbackState.currentTrack
@@ -139,6 +144,23 @@ fun MiniPlayer(
                         .fillMaxWidth()
                         .testTag("mini_player")
                         .clip(RoundedCornerShape(20.dp))
+                        .pointerInput(Unit) {
+                            val velocityTracker = VelocityTracker()
+                            detectVerticalDragGestures(
+                                onDragStart = { velocityTracker.resetTracking() },
+                                onVerticalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                    onSwipeDrag(dragAmount)
+                                },
+                                onDragEnd = {
+                                    onSwipeEnd(velocityTracker.calculateVelocity().y)
+                                },
+                                onDragCancel = {
+                                    onSwipeEnd(0f)
+                                },
+                            )
+                        }
                         .clickable(onClick = onClick),
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,

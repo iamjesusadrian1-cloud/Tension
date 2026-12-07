@@ -48,7 +48,6 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AudioTrack
 import com.example.playback.PlaybackUiState
-import com.example.ui.components.MiniPlayer
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,9 +58,8 @@ fun SearchScreen(
     playbackState: PlaybackUiState,
     onSearchQueryChange: (String) -> Unit,
     onTrackClick: (AudioTrack) -> Unit,
+    onTrackLongClick: (AudioTrack) -> Unit = {},
     onMoreClick: (AudioTrack) -> Unit,
-    onOpenPlayer: () -> Unit,
-    onTogglePlayPause: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -247,6 +245,7 @@ fun SearchScreen(
                                     isCurrent = isCurrent,
                                     isPlaying = isCurrent && playbackState.isPlaying,
                                     onClick = { onTrackClick(track) },
+                                    onLongClick = { onTrackLongClick(track) },
                                     onMoreClick = { onMoreClick(track) },
                                 )
                             }
@@ -254,13 +253,6 @@ fun SearchScreen(
                     }
                 }
             }
-
-            MiniPlayer(
-                playbackState = playbackState,
-                onTogglePlayPause = onTogglePlayPause,
-                onClick = onOpenPlayer,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
         }
     }
 }

@@ -6,7 +6,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -68,7 +71,9 @@ import com.example.data.local.PlaylistSummary
 import com.example.model.AudioTrack
 import com.example.model.SongSortOrder
 import com.example.model.formatDuration
+import com.example.ui.components.SongFastScroller
 import com.example.ui.components.TrackArtwork
+import com.example.ui.components.rememberShouldShowFastScroller
 
 @Composable
 fun SongListScreen(
@@ -82,6 +87,7 @@ fun SongListScreen(
     onSelectSortOrder: (SongSortOrder) -> Unit,
     onDismissSortMenu: () -> Unit,
     onTrackClick: (AudioTrack) -> Unit,
+    onTrackLongClick: (AudioTrack) -> Unit = {},
     onMoreClick: (AudioTrack) -> Unit,
     onScanDeviceClick: () -> Unit,
     onImportAudioClick: () -> Unit,
@@ -120,55 +126,64 @@ fun SongListScreen(
             }
 
             else -> {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = stringResource(R.string.songs_count_label, tracks.size),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    TextButton(
-                        onClick = onImportAudioClick,
-                        modifier = Modifier.testTag("import_audio_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AudioFile,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.size(6.dp))
-                        Text(stringResource(R.string.action_import_audio))
-                    }
+                val listState = rememberLazyListState()
+                val isAlphabetical = currentSortOrder == SongSortOrder.ALPHABETICAL_AZ
+                val showFastScroller = rememberShouldShowFastScroller(
+                    trackCount = tracks.size,
+                    listState = listState,
+                )
+                val endListPadding = when {
+                    showFastScroller && isAlphabetical -> 36.dp
+                    showFastScroller -> 28.dp
+                    else -> 16.dp
                 }
 
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("song_lazy_column"),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 4.dp,
-                        bottom = if (hasMiniPlayer) 104.dp else 24.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(
-                        items = tracks,
-                        key = { it.contentUri },
-                    ) { track ->
-                        val isCurrent = track.contentUri == currentPlayingUri
-                        SongListItem(
-                            track = track,
-                            isCurrent = isCurrent,
-                            isPlaying = isCurrent && isPlaying,
-                            onClick = { onTrackClick(track) },
-                            onMoreClick = { onMoreClick(track) },
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("song_lazy_column"),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = endListPadding,
+                            top = 8.dp,
+                            bottom = if (hasMiniPlayer) 104.dp else 24.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(
+                            items = tracks,
+                            key = { it.contentUri },
+                        ) { track ->
+                            val isCurrent = track.contentUri == currentPlayingUri
+                            SongListItem(
+                                track = track,
+                                isCurrent = isCurrent,
+                                isPlaying = isCurrent && isPlaying,
+                                onClick = { onTrackClick(track) },
+                                onLongClick = { onTrackLongClick(track) },
+                                onMoreClick = { onMoreClick(track) },
+                            )
+                        }
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showFastScroller,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(
+                                end = 4.dp,
+                                top = 12.dp,
+                                bottom = if (hasMiniPlayer) 96.dp else 16.dp,
+                            ),
+                    ) {
+                        SongFastScroller(
+                            tracks = tracks,
+                            listState = listState,
+                            isAlphabetical = isAlphabetical,
                         )
                     }
                 }
@@ -177,6 +192,7 @@ fun SongListScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SongListItem(
     track: AudioTrack,
@@ -185,6 +201,7 @@ fun SongListItem(
     onClick: () -> Unit,
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
 ) {
 
     Surface(
@@ -192,7 +209,10 @@ fun SongListItem(
             .fillMaxWidth()
             .testTag("song_item_${track.id}")
             .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
         shape = RoundedCornerShape(16.dp),
         color = if (isCurrent) {
             MaterialTheme.colorScheme.surfaceContainerHigh
@@ -244,18 +264,38 @@ fun SongListItem(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
-                    color = if (isCurrent) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = track.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (isCurrent) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (track.isDemo) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.badge_demo),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
 
                 val subtitle = if (track.durationMs > 0L) {
                     "${track.artist} · ${formatDuration(track.durationMs)}"

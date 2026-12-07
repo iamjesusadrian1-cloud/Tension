@@ -7,20 +7,33 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import com.example.data.demo.DemoLibraryProvider
 import com.example.data.local.AxiomDatabase
+import com.example.data.local.EqualizerSettingsEntity
+import com.example.data.local.FavoriteTrackEntity
 import com.example.data.local.ImportedTrackEntity
+import com.example.data.local.KnownTrackUriEntity
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.PlaylistSummary
 import com.example.data.local.PlaylistTrackEntity
+import com.example.data.local.TrackLyricsEntity
+import com.example.data.local.TrackOverrideEntity
 import com.example.data.local.TrackStatsEntity
 import com.example.data.local.UserPreferencesEntity
+import com.example.data.lyrics.LyricsExtractor
 import com.example.model.AudioTrack
+import com.example.model.TRASH_RETENTION_DAYS
+import com.example.model.TRASH_RETENTION_MS
+import com.example.model.TrashTrackItem
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.ceil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -30,13 +43,33 @@ class AudioLibraryRepository(private val context: Context) {
     private val importedTrackDao = database.importedTrackDao()
     private val preferencesDao = database.userPreferencesDao()
     private val trackStatsDao = database.trackStatsDao()
+    private val favoriteTrackDao = database.favoriteTrackDao()
+    private val equalizerDao = database.equalizerDao()
+    private val trackLyricsDao = database.trackLyricsDao()
+    private val trackOverrideDao = database.trackOverrideDao()
+    private val knownTrackUriDao = database.knownTrackUriDao()
+    private val extractedLyricsCache = ConcurrentHashMap<String, String>()
+    private val discoveredLyricsUris = MutableStateFlow<Set<String>>(emptySet())
 
     private val mediaStoreTracks = MutableStateFlow<List<AudioTrack>>(emptyList())
 
-    val allTracks: Flow<List<AudioTrack>> = combine(
+    val userPreferences: Flow<UserPreferencesEntity> = preferencesDao
+        .observePreferences()
+        .map { it ?: UserPreferencesEntity() }
+
+    private val demoTracksFlow: Flow<List<AudioTrack>> = userPreferences.map { prefs ->
+        if (prefs.demoModeEnabled) {
+            DemoLibraryProvider.getOrCreateDemoTracks(context)
+        } else {
+            emptyList()
+        }
+    }
+
+    private val rawMergedTracks: Flow<List<AudioTrack>> = combine(
         mediaStoreTracks,
         importedTrackDao.observeImportedTracks(),
-    ) { deviceTracks, imported ->
+        demoTracksFlow,
+    ) { deviceTracks, imported, demoTracks ->
         val seenUris = LinkedHashMap<String, AudioTrack>()
         deviceTracks.forEach { track ->
             seenUris[track.contentUri] = track
@@ -55,26 +88,99 @@ class AudioLibraryRepository(private val context: Context) {
                 )
             }
         }
+        demoTracks.forEach { demo ->
+            if (!seenUris.containsKey(demo.contentUri)) {
+                seenUris[demo.contentUri] = demo
+            }
+        }
         seenUris.values.toList()
+    }
+
+    private val overridesByUri: Flow<Map<String, TrackOverrideEntity>> = trackOverrideDao
+        .observeAllOverrides()
+        .map { list -> list.associateBy { it.contentUri } }
+
+    val allTracks: Flow<List<AudioTrack>> = combine(
+        rawMergedTracks,
+        overridesByUri,
+    ) { tracks, overrides ->
+        tracks.mapNotNull { track ->
+            val ov = overrides[track.contentUri]
+            if (ov != null && (ov.isHidden || ov.deletedAtMs != null || ov.permanentlyDeleted)) {
+                null
+            } else {
+                track.applyOverride(ov)
+            }
+        }
+    }
+
+    val hiddenTracks: Flow<List<AudioTrack>> = combine(
+        rawMergedTracks,
+        overridesByUri,
+    ) { tracks, overrides ->
+        val trackMap = tracks.associateBy { it.contentUri }
+        overrides.values
+            .filter { it.isHidden && it.deletedAtMs == null && !it.permanentlyDeleted }
+            .map { ov ->
+                val base = trackMap[ov.contentUri] ?: ov.toFallbackTrack()
+                base.applyOverride(ov)
+            }
+            .sortedBy { it.title.lowercase() }
+    }
+
+    val trashTracks: Flow<List<TrashTrackItem>> = combine(
+        rawMergedTracks,
+        overridesByUri,
+    ) { tracks, overrides ->
+        val now = System.currentTimeMillis()
+        val trackMap = tracks.associateBy { it.contentUri }
+        overrides.values
+            .mapNotNull { ov ->
+                val deletedAt = ov.deletedAtMs
+                if (deletedAt == null || ov.permanentlyDeleted) return@mapNotNull null
+                val elapsed = (now - deletedAt).coerceAtLeast(0L)
+                val remainingMs = (TRASH_RETENTION_MS - elapsed).coerceAtLeast(0L)
+                val daysRemaining = ceil(remainingMs / (24.0 * 60.0 * 60.0 * 1000.0))
+                    .toInt()
+                    .coerceIn(0, TRASH_RETENTION_DAYS)
+                val base = trackMap[ov.contentUri] ?: ov.toFallbackTrack()
+                TrashTrackItem(
+                    track = base.applyOverride(ov),
+                    deletedAtMs = deletedAt,
+                    daysRemaining = daysRemaining,
+                )
+            }
+            .sortedByDescending { it.deletedAtMs }
     }
 
     val playlists: Flow<List<PlaylistSummary>> = playlistDao.observePlaylists()
 
-    val userPreferences: Flow<UserPreferencesEntity> = preferencesDao
-        .observePreferences()
-        .map { it ?: UserPreferencesEntity() }
-
     val trackStats: Flow<List<TrackStatsEntity>> = trackStatsDao.observeAllStats()
 
-    suspend fun refreshMediaStore() {
+    val favoriteUris: Flow<Set<String>> = favoriteTrackDao
+        .observeFavoriteUris()
+        .map { it.toSet() }
+
+    val equalizerSettings: Flow<EqualizerSettingsEntity> = equalizerDao
+        .observeEqualizerSettings()
+        .map { it ?: EqualizerSettingsEntity() }
+
+    /**
+     * Scans MediaStore audio tracks and returns the number of newly added tracks
+     * since the previous known baseline.
+     */
+    suspend fun refreshMediaStore(): Int {
         val loaded = withContext(Dispatchers.IO) {
             queryMediaStoreTracks()
         }
         mediaStoreTracks.value = loaded
+        return withContext(Dispatchers.IO) {
+            detectAndRecordNewUris(loaded.map { it.contentUri })
+        }
     }
 
-    suspend fun importAudioUris(uris: List<Uri>): Int = withContext(Dispatchers.IO) {
-        if (uris.isEmpty()) return@withContext 0
+    suspend fun importAudioUris(uris: List<Uri>): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        if (uris.isEmpty()) return@withContext 0 to 0
         val entities = uris.mapNotNull { uri ->
             runCatching {
                 context.contentResolver.takePersistableUriPermission(
@@ -87,7 +193,123 @@ class AudioLibraryRepository(private val context: Context) {
         if (entities.isNotEmpty()) {
             importedTrackDao.upsertTracks(entities)
         }
-        entities.size
+        val newlyAdded = detectAndRecordNewUris(entities.map { it.contentUri })
+        entities.size to newlyAdded
+    }
+
+    private suspend fun detectAndRecordNewUris(candidateUris: List<String>): Int {
+        if (candidateUris.isEmpty()) return 0
+        val known = knownTrackUriDao.getAllKnownUris().toHashSet()
+        val isFirstBaseline = known.isEmpty()
+        val unseen = candidateUris.filter { it !in known }
+        if (unseen.isNotEmpty()) {
+            val now = System.currentTimeMillis()
+            knownTrackUriDao.insertKnownUris(
+                unseen.map { KnownTrackUriEntity(contentUri = it, firstSeenAt = now) },
+            )
+        }
+        return if (isFirstBaseline) 0 else unseen.size
+    }
+
+    suspend fun hideTrack(track: AudioTrack) = withContext(Dispatchers.IO) {
+        val existing = trackOverrideDao.getOverride(track.contentUri)
+        trackOverrideDao.upsertOverride(
+            (existing ?: track.toInitialOverride()).copy(
+                isHidden = true,
+                deletedAtMs = null,
+                permanentlyDeleted = false,
+            ),
+        )
+    }
+
+    suspend fun unhideTrack(contentUri: String) = withContext(Dispatchers.IO) {
+        val existing = trackOverrideDao.getOverride(contentUri) ?: return@withContext
+        trackOverrideDao.upsertOverride(existing.copy(isHidden = false))
+    }
+
+    suspend fun unhideAllTracks() = withContext(Dispatchers.IO) {
+        trackOverrideDao.unhideAll()
+    }
+
+    suspend fun renameTrack(track: AudioTrack, newTitle: String, newArtist: String?) = withContext(Dispatchers.IO) {
+        val cleanTitle = newTitle.trim()
+        if (cleanTitle.isEmpty()) return@withContext
+        val cleanArtist = newArtist?.trim()?.takeIf { it.isNotEmpty() }
+        val existing = trackOverrideDao.getOverride(track.contentUri)
+        trackOverrideDao.upsertOverride(
+            (existing ?: track.toInitialOverride()).copy(
+                customTitle = cleanTitle,
+                customArtist = cleanArtist ?: existing?.customArtist,
+            ),
+        )
+    }
+
+    suspend fun moveTrackToTrash(track: AudioTrack) = withContext(Dispatchers.IO) {
+        val existing = trackOverrideDao.getOverride(track.contentUri)
+        trackOverrideDao.upsertOverride(
+            (existing ?: track.toInitialOverride()).copy(
+                isHidden = false,
+                deletedAtMs = System.currentTimeMillis(),
+                permanentlyDeleted = false,
+            ),
+        )
+    }
+
+    suspend fun restoreFromTrash(contentUri: String) = withContext(Dispatchers.IO) {
+        val existing = trackOverrideDao.getOverride(contentUri) ?: return@withContext
+        trackOverrideDao.upsertOverride(
+            existing.copy(
+                deletedAtMs = null,
+                permanentlyDeleted = false,
+            ),
+        )
+    }
+
+    suspend fun permanentlyDeleteFromTrash(contentUri: String) = withContext(Dispatchers.IO) {
+        val existing = trackOverrideDao.getOverride(contentUri)
+        if (existing != null) {
+            trackOverrideDao.upsertOverride(
+                existing.copy(
+                    isHidden = false,
+                    deletedAtMs = null,
+                    permanentlyDeleted = true,
+                ),
+            )
+        }
+        cleanupDeletedFileArtifacts(contentUri)
+    }
+
+    suspend fun emptyTrash() = withContext(Dispatchers.IO) {
+        val trashed = trackOverrideDao.getAllTrash()
+        trackOverrideDao.markAllTrashPurged()
+        trashed.forEach { cleanupDeletedFileArtifacts(it.contentUri) }
+    }
+
+    suspend fun purgeExpiredTrash(): Int = withContext(Dispatchers.IO) {
+        val cutoff = System.currentTimeMillis() - TRASH_RETENTION_MS
+        val expired = trackOverrideDao.getExpiredTrash(cutoff)
+        if (expired.isNotEmpty()) {
+            trackOverrideDao.markExpiredTrashPurged(cutoff)
+            expired.forEach { cleanupDeletedFileArtifacts(it.contentUri) }
+        }
+        expired.size
+    }
+
+    private suspend fun cleanupDeletedFileArtifacts(contentUri: String) {
+        importedTrackDao.deleteTrack(contentUri)
+        favoriteTrackDao.deleteFavorite(contentUri)
+        trackLyricsDao.deleteLyrics(contentUri)
+        runCatching {
+            val uri = Uri.parse(contentUri)
+            if (uri.scheme == "file") {
+                val path = uri.path ?: return@runCatching
+                val file = File(path)
+                val restoredDir = File(context.filesDir, "drive_restored").absolutePath
+                if (file.absolutePath.startsWith(restoredDir) && file.exists()) {
+                    file.delete()
+                }
+            }
+        }
     }
 
     suspend fun recordTrackStarted(track: AudioTrack) {
@@ -140,8 +362,103 @@ class AudioLibraryRepository(private val context: Context) {
     }
 
     fun observePlaylistTracks(playlistId: Long): Flow<List<AudioTrack>> {
-        return playlistDao.observeTracksForPlaylist(playlistId).map { list ->
-            list.map { item ->
+        return combine(
+            playlistDao.observeTracksForPlaylist(playlistId),
+            overridesByUri,
+        ) { list, overrides ->
+            list.mapNotNull { item ->
+                val ov = overrides[item.trackUri]
+                if (ov != null && (ov.isHidden || ov.deletedAtMs != null || ov.permanentlyDeleted)) {
+                    null
+                } else {
+                    AudioTrack(
+                        id = "pl_${item.entryId}",
+                        contentUri = item.trackUri,
+                        title = item.title,
+                        artist = item.artist,
+                        album = item.album,
+                        durationMs = item.durationMs,
+                        albumArtUri = item.albumArtUri,
+                        dateAddedMs = item.addedAt,
+                    ).applyOverride(ov)
+                }
+            }
+        }
+    }
+
+    suspend fun deletePlaylist(playlistId: Long) {
+        playlistDao.deletePlaylist(playlistId)
+    }
+
+    suspend fun savePreferences(preferences: UserPreferencesEntity) {
+        preferencesDao.upsertPreferences(preferences)
+    }
+
+    suspend fun saveEqualizerSettings(settings: EqualizerSettingsEntity) {
+        equalizerDao.upsertEqualizerSettings(settings)
+    }
+
+    suspend fun setFavorite(contentUri: String, isFavorite: Boolean) {
+        if (isFavorite) {
+            favoriteTrackDao.insertFavorite(FavoriteTrackEntity(contentUri = contentUri))
+        } else {
+            favoriteTrackDao.deleteFavorite(contentUri)
+        }
+    }
+
+    val knownLyricsUris: Flow<Set<String>> = combine(
+        trackLyricsDao.observeUrisWithLyrics(),
+        discoveredLyricsUris,
+    ) { savedUris, discovered ->
+        savedUris.toSet() + discovered
+    }
+
+    fun observeSavedLyrics(contentUri: String): Flow<TrackLyricsEntity?> {
+        return trackLyricsDao.observeLyrics(contentUri)
+    }
+
+    suspend fun saveTrackLyrics(contentUri: String, rawLyrics: String) {
+        trackLyricsDao.upsertLyrics(
+            TrackLyricsEntity(
+                contentUri = contentUri,
+                rawLyrics = rawLyrics,
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    suspend fun deleteTrackLyrics(contentUri: String) {
+        trackLyricsDao.upsertLyrics(
+            TrackLyricsEntity(
+                contentUri = contentUri,
+                rawLyrics = "",
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    suspend fun extractEmbeddedLyricsSilently(track: AudioTrack): String? {
+        extractedLyricsCache[track.contentUri]?.let { cached ->
+            return cached.takeIf { it.isNotEmpty() }
+        }
+        val extracted = LyricsExtractor.extractSilently(context, track)
+        extractedLyricsCache[track.contentUri] = extracted.orEmpty()
+        if (!extracted.isNullOrBlank()) {
+            discoveredLyricsUris.value = discoveredLyricsUris.value + track.contentUri
+        }
+        return extracted
+    }
+
+    suspend fun getAllSavedLyricsSnapshot(): List<TrackLyricsEntity> = withContext(Dispatchers.IO) {
+        trackLyricsDao.observeUrisWithLyrics().first().mapNotNull { uri ->
+            trackLyricsDao.getLyrics(uri)
+        }
+    }
+
+    suspend fun getAllPlaylistsSnapshot(): List<Pair<PlaylistSummary, List<AudioTrack>>> = withContext(Dispatchers.IO) {
+        val list = playlists.first()
+        list.map { summary ->
+            val items = playlistDao.observeTracksForPlaylist(summary.id).first().map { item ->
                 AudioTrack(
                     id = "pl_${item.entryId}",
                     contentUri = item.trackUri,
@@ -153,15 +470,70 @@ class AudioLibraryRepository(private val context: Context) {
                     dateAddedMs = item.addedAt,
                 )
             }
+            summary to items
         }
     }
 
-    suspend fun deletePlaylist(playlistId: Long) {
-        playlistDao.deletePlaylist(playlistId)
+    suspend fun registerRestoredAudioFile(
+        file: File,
+        fallbackTitle: String,
+        fallbackArtist: String,
+        fallbackAlbum: String,
+        fallbackDurationMs: Long,
+    ): AudioTrack = withContext(Dispatchers.IO) {
+        val uri = Uri.fromFile(file)
+        val extracted = extractTrackFromUri(uri)
+        val entity = ImportedTrackEntity(
+            contentUri = uri.toString(),
+            title = extracted?.title?.takeIf { it.isNotBlank() && it != "Audio local" } ?: fallbackTitle,
+            artist = extracted?.artist?.takeIf { it.isNotBlank() && it != "Artista desconocido" } ?: fallbackArtist,
+            album = extracted?.album?.takeIf { it.isNotBlank() && it != "Importados" } ?: fallbackAlbum,
+            durationMs = extracted?.durationMs?.takeIf { it > 0L } ?: fallbackDurationMs,
+            albumArtUri = extracted?.albumArtUri,
+        )
+        importedTrackDao.upsertTracks(listOf(entity))
+        knownTrackUriDao.insertKnownUris(listOf(KnownTrackUriEntity(contentUri = entity.contentUri)))
+        AudioTrack(
+            id = "restored_${entity.contentUri.hashCode()}",
+            contentUri = entity.contentUri,
+            title = entity.title,
+            artist = entity.artist,
+            album = entity.album,
+            durationMs = entity.durationMs,
+            albumArtUri = entity.albumArtUri,
+            dateAddedMs = entity.importedAt,
+        )
     }
 
-    suspend fun savePreferences(preferences: UserPreferencesEntity) {
-        preferencesDao.upsertPreferences(preferences)
+    private fun AudioTrack.applyOverride(ov: TrackOverrideEntity?): AudioTrack {
+        if (ov == null) return this
+        return copy(
+            title = ov.customTitle?.takeIf { it.isNotBlank() } ?: title,
+            artist = ov.customArtist?.takeIf { it.isNotBlank() } ?: artist,
+        )
+    }
+
+    private fun AudioTrack.toInitialOverride(): TrackOverrideEntity {
+        return TrackOverrideEntity(
+            contentUri = contentUri,
+            title = title,
+            artist = artist,
+            album = album,
+            durationMs = durationMs,
+            albumArtUri = albumArtUri,
+        )
+    }
+
+    private fun TrackOverrideEntity.toFallbackTrack(): AudioTrack {
+        return AudioTrack(
+            id = "ov_${contentUri.hashCode()}",
+            contentUri = contentUri,
+            title = customTitle ?: title,
+            artist = customArtist ?: artist,
+            album = album,
+            durationMs = durationMs,
+            albumArtUri = albumArtUri,
+        )
     }
 
     private fun queryMediaStoreTracks(): List<AudioTrack> {

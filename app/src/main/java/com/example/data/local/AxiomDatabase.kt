@@ -14,8 +14,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ImportedTrackEntity::class,
         UserPreferencesEntity::class,
         TrackStatsEntity::class,
+        FavoriteTrackEntity::class,
+        EqualizerSettingsEntity::class,
+        TrackLyricsEntity::class,
+        TrackOverrideEntity::class,
+        KnownTrackUriEntity::class,
     ],
-    version = 2,
+    version = 7,
     exportSchema = false,
 )
 abstract class AxiomDatabase : RoomDatabase() {
@@ -23,6 +28,11 @@ abstract class AxiomDatabase : RoomDatabase() {
     abstract fun importedTrackDao(): ImportedTrackDao
     abstract fun userPreferencesDao(): UserPreferencesDao
     abstract fun trackStatsDao(): TrackStatsDao
+    abstract fun favoriteTrackDao(): FavoriteTrackDao
+    abstract fun equalizerDao(): EqualizerDao
+    abstract fun trackLyricsDao(): TrackLyricsDao
+    abstract fun trackOverrideDao(): TrackOverrideDao
+    abstract fun knownTrackUriDao(): KnownTrackUriDao
 
     companion object {
         @Volatile
@@ -49,6 +59,121 @@ abstract class AxiomDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE user_preferences ADD COLUMN demoModeEnabled INTEGER NOT NULL DEFAULT 0",
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `favorite_tracks` (
+                        `contentUri` TEXT NOT NULL,
+                        `addedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`contentUri`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `equalizer_settings` (
+                        `id` INTEGER NOT NULL,
+                        `enabled` INTEGER NOT NULL,
+                        `presetName` TEXT NOT NULL,
+                        `bandGainsCsv` TEXT NOT NULL,
+                        `bassBoost` REAL NOT NULL,
+                        `virtualizer` REAL NOT NULL,
+                        `preAmpDb` REAL NOT NULL,
+                        `limiterEnabled` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `track_lyrics` (
+                        `contentUri` TEXT NOT NULL,
+                        `rawLyrics` TEXT NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`contentUri`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE equalizer_settings ADD COLUMN slowedReverbEnabled INTEGER NOT NULL DEFAULT 0",
+                )
+                db.execSQL(
+                    "ALTER TABLE equalizer_settings ADD COLUMN slowedSpeed REAL NOT NULL DEFAULT 0.84",
+                )
+                db.execSQL(
+                    "ALTER TABLE equalizer_settings ADD COLUMN reverbLevel REAL NOT NULL DEFAULT 0.75",
+                )
+            }
+        }
+
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN savedCustomAccentArgb INTEGER DEFAULT -5745161")
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN crossfadeSeconds INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN gaplessEnabled INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN volumeNormalization INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN skipSilenceEnabled INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN fadeOnPauseEnabled INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN notifyNewSongs INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN notifyPlaybackStatus INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN notifySleepTimer INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN notifyBackupReminder INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN driveBackupCompression INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN driveConnectedEmail TEXT")
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN lastDriveBackupMs INTEGER")
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN lastDriveBackupCount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN lastDriveBackupBytes INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN lastDriveSavedBytes INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `track_overrides` (
+                        `contentUri` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `artist` TEXT NOT NULL,
+                        `album` TEXT NOT NULL,
+                        `durationMs` INTEGER NOT NULL,
+                        `albumArtUri` TEXT,
+                        `customTitle` TEXT,
+                        `customArtist` TEXT,
+                        `isHidden` INTEGER NOT NULL,
+                        `deletedAtMs` INTEGER,
+                        `permanentlyDeleted` INTEGER NOT NULL,
+                        PRIMARY KEY(`contentUri`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `known_track_uris` (
+                        `contentUri` TEXT NOT NULL,
+                        `firstSeenAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`contentUri`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun getInstance(context: Context): AxiomDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -56,7 +181,14 @@ abstract class AxiomDatabase : RoomDatabase() {
                     AxiomDatabase::class.java,
                     "axiom_player.db",
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                    )
                     .build()
                     .also { instance = it }
             }

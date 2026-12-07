@@ -74,3 +74,78 @@ interface TrackStatsDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertStat(stat: TrackStatsEntity)
 }
+
+@Dao
+interface FavoriteTrackDao {
+    @Query("SELECT contentUri FROM favorite_tracks")
+    fun observeFavoriteUris(): Flow<List<String>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertFavorite(favorite: FavoriteTrackEntity)
+
+    @Query("DELETE FROM favorite_tracks WHERE contentUri = :contentUri")
+    suspend fun deleteFavorite(contentUri: String)
+}
+
+@Dao
+interface EqualizerDao {
+    @Query("SELECT * FROM equalizer_settings WHERE id = 1 LIMIT 1")
+    fun observeEqualizerSettings(): Flow<EqualizerSettingsEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertEqualizerSettings(settings: EqualizerSettingsEntity)
+}
+
+@Dao
+interface TrackLyricsDao {
+    @Query("SELECT * FROM track_lyrics WHERE contentUri = :contentUri LIMIT 1")
+    fun observeLyrics(contentUri: String): Flow<TrackLyricsEntity?>
+
+    @Query("SELECT * FROM track_lyrics WHERE contentUri = :contentUri LIMIT 1")
+    suspend fun getLyrics(contentUri: String): TrackLyricsEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertLyrics(lyrics: TrackLyricsEntity)
+
+    @Query("DELETE FROM track_lyrics WHERE contentUri = :contentUri")
+    suspend fun deleteLyrics(contentUri: String)
+
+    @Query("SELECT contentUri FROM track_lyrics WHERE length(trim(rawLyrics)) > 0")
+    fun observeUrisWithLyrics(): Flow<List<String>>
+}
+
+@Dao
+interface TrackOverrideDao {
+    @Query("SELECT * FROM track_overrides")
+    fun observeAllOverrides(): Flow<List<TrackOverrideEntity>>
+
+    @Query("SELECT * FROM track_overrides WHERE contentUri = :contentUri LIMIT 1")
+    suspend fun getOverride(contentUri: String): TrackOverrideEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertOverride(override: TrackOverrideEntity)
+
+    @Query("UPDATE track_overrides SET isHidden = 0 WHERE isHidden = 1 AND deletedAtMs IS NULL")
+    suspend fun unhideAll()
+
+    @Query("SELECT * FROM track_overrides WHERE deletedAtMs IS NOT NULL AND deletedAtMs <= :cutoffMs")
+    suspend fun getExpiredTrash(cutoffMs: Long): List<TrackOverrideEntity>
+
+    @Query("SELECT * FROM track_overrides WHERE deletedAtMs IS NOT NULL")
+    suspend fun getAllTrash(): List<TrackOverrideEntity>
+
+    @Query("UPDATE track_overrides SET permanentlyDeleted = 1, deletedAtMs = NULL, isHidden = 0 WHERE deletedAtMs IS NOT NULL AND deletedAtMs <= :cutoffMs")
+    suspend fun markExpiredTrashPurged(cutoffMs: Long)
+
+    @Query("UPDATE track_overrides SET permanentlyDeleted = 1, deletedAtMs = NULL, isHidden = 0 WHERE deletedAtMs IS NOT NULL")
+    suspend fun markAllTrashPurged()
+}
+
+@Dao
+interface KnownTrackUriDao {
+    @Query("SELECT contentUri FROM known_track_uris")
+    suspend fun getAllKnownUris(): List<String>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertKnownUris(items: List<KnownTrackUriEntity>)
+}

@@ -16,6 +16,7 @@ data class AudioTrack(
     val durationMs: Long,
     val albumArtUri: String? = null,
     val dateAddedMs: Long = 0L,
+    val isDemo: Boolean = false,
 )
 
 data class LibraryStats(

@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,7 +57,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,7 +65,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.model.AudioTrack
-import com.example.ui.components.MiniPlayer
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -75,6 +74,7 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenPlayer: () -> Unit,
     onOpenTrackControls: (AudioTrack) -> Unit,
+    onTrackLongClick: (AudioTrack) -> Unit = {},
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = viewModel(),
@@ -115,6 +115,16 @@ fun HomeScreen(
     }
 
 
+
+    LaunchedEffect(Unit) {
+        if (viewModel.consumeInitialAutoScanNeeded()) {
+            if (uiState.hasAudioPermission) {
+                viewModel.refreshLibrary()
+            } else {
+                permissionLauncher.launch(viewModel.requiredAudioPermission())
+            }
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -163,7 +173,6 @@ fun HomeScreen(
                                 Text(
                                     text = stringResource(R.string.app_name),
                                     style = MaterialTheme.typography.titleMedium,
-                                    fontFamily = FontFamily.SansSerif,
                                     fontWeight = FontWeight.Bold,
                                     fontStyle = FontStyle.Italic,
                                     maxLines = 1,
@@ -302,6 +311,7 @@ fun HomeScreen(
                                 onTrackClick = { track ->
                                     viewModel.playTrack(track, uiState.sortedTracks)
                                 },
+                                onTrackLongClick = onTrackLongClick,
                                 onMoreClick = onOpenTrackControls,
                                 onScanDeviceClick = {
                                     if (uiState.hasAudioPermission) {
@@ -328,6 +338,7 @@ fun HomeScreen(
                                 onCreatePlaylist = { name -> viewModel.createPlaylist(name) },
                                 onDeletePlaylist = viewModel::deletePlaylist,
                                 onPlayTrack = viewModel::playTrack,
+                                onTrackLongClick = onTrackLongClick,
                                 onMoreClick = onOpenTrackControls,
                             )
                         }
@@ -336,10 +347,8 @@ fun HomeScreen(
                             ArtistsTabView(
                                 artists = uiState.artists,
                                 hasMiniPlayer = hasMiniPlayer,
-                                onPlayGroup = { groupTracks ->
-                                    groupTracks.firstOrNull()?.let { first ->
-                                        viewModel.playTrack(first, groupTracks)
-                                    }
+                                onArtistClick = { group ->
+                                    viewModel.openArtistDetail(group.name)
                                 },
                             )
                         }
@@ -358,13 +367,6 @@ fun HomeScreen(
                     }
                 }
             }
-
-            MiniPlayer(
-                playbackState = uiState.playback,
-                onTogglePlayPause = viewModel::togglePlayPause,
-                onClick = onOpenPlayer,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
         }
     }
 

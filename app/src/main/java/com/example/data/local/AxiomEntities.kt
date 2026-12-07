@@ -54,9 +54,26 @@ data class UserPreferencesEntity(
     @PrimaryKey val id: Int = 1,
     val paletteName: String = AxiomThemePalette.NEON_VICE.name,
     val customAccentArgb: Long? = null,
+    val savedCustomAccentArgb: Long? = 0xFFA855F7L,
     val playbackSpeed: Float = 1.0f,
     val pitchSemitones: Float = 0.0f,
     val sortOrder: String = SongSortOrder.ALPHABETICAL_AZ.name,
+    val demoModeEnabled: Boolean = false,
+    val crossfadeSeconds: Int = 0,
+    val gaplessEnabled: Boolean = true,
+    val volumeNormalization: Boolean = false,
+    val skipSilenceEnabled: Boolean = false,
+    val fadeOnPauseEnabled: Boolean = true,
+    val notifyNewSongs: Boolean = true,
+    val notifyPlaybackStatus: Boolean = true,
+    val notifySleepTimer: Boolean = true,
+    val notifyBackupReminder: Boolean = false,
+    val driveBackupCompression: Boolean = true,
+    val driveConnectedEmail: String? = null,
+    val lastDriveBackupMs: Long? = null,
+    val lastDriveBackupCount: Int = 0,
+    val lastDriveBackupBytes: Long = 0L,
+    val lastDriveSavedBytes: Long = 0L,
 )
 
 @Entity(tableName = "track_stats")
@@ -67,4 +84,53 @@ data class TrackStatsEntity(
     val album: String,
     val playCount: Int = 0,
     val listenedMs: Long = 0L,
+)
+
+@Entity(tableName = "favorite_tracks")
+data class FavoriteTrackEntity(
+    @PrimaryKey val contentUri: String,
+    val addedAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "equalizer_settings")
+data class EqualizerSettingsEntity(
+    @PrimaryKey val id: Int = 1,
+    val enabled: Boolean = false,
+    val presetName: String = "FLAT",
+    val bandGainsCsv: String = "0,0,0,0,0,0,0,0,0,0",
+    val bassBoost: Float = 0f,
+    val virtualizer: Float = 0f,
+    val preAmpDb: Float = 0f,
+    val limiterEnabled: Boolean = true,
+    val slowedReverbEnabled: Boolean = false,
+    val slowedSpeed: Float = 0.84f,
+    val reverbLevel: Float = 0.75f,
+)
+
+@Entity(tableName = "track_lyrics")
+data class TrackLyricsEntity(
+    @PrimaryKey val contentUri: String,
+    val rawLyrics: String,
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "track_overrides")
+data class TrackOverrideEntity(
+    @PrimaryKey val contentUri: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val durationMs: Long,
+    val albumArtUri: String?,
+    val customTitle: String? = null,
+    val customArtist: String? = null,
+    val isHidden: Boolean = false,
+    val deletedAtMs: Long? = null,
+    val permanentlyDeleted: Boolean = false,
+)
+
+@Entity(tableName = "known_track_uris")
+data class KnownTrackUriEntity(
+    @PrimaryKey val contentUri: String,
+    val firstSeenAt: Long = System.currentTimeMillis(),
 )
