@@ -34,9 +34,9 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SortByAlpha
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -502,18 +502,11 @@ private fun SortOrderMiniMenu(
             )
 
             SortOptionRow(
-                icon = Icons.Rounded.Schedule,
-                label = stringResource(R.string.sort_recent),
-                selected = currentSortOrder == SongSortOrder.RECENT_FIRST,
-                onClick = { onSelectSortOrder(SongSortOrder.RECENT_FIRST) },
-                testTag = "sort_option_recent",
-            )
-
-            Text(
-                text = stringResource(R.string.sort_recent_fallback_note),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                icon = Icons.Rounded.LocalFireDepartment,
+                label = stringResource(R.string.sort_most_played),
+                selected = currentSortOrder == SongSortOrder.MOST_PLAYED,
+                onClick = { onSelectSortOrder(SongSortOrder.MOST_PLAYED) },
+                testTag = "sort_option_most_played",
             )
         }
     }

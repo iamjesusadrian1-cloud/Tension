@@ -41,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.lyrics.AudioLyricsWriteResult
 import com.example.model.AudioTrack
 import com.example.platform.TrackSystemActions
+import com.example.playback.QueueShuffleResult
 import com.example.ui.components.RenameTrackDialog
 import com.example.ui.components.TrackInfoDialog
 import com.example.ui.components.TrackLongPressMenuSheet
@@ -274,11 +275,16 @@ class MainActivity : ComponentActivity() {
                         onSkipPrevious = homeViewModel::skipPrevious,
                         onSelectRepeatMode = homeViewModel::setRepeatMode,
                         onShuffleQueue = {
-                            if (homeViewModel.shuffleQueue()) {
+                            val msgRes = when (homeViewModel.shuffleQueue()) {
+                                QueueShuffleResult.SHUFFLED -> R.string.msg_queue_shuffled
+                                QueueShuffleResult.RESTORED -> R.string.msg_queue_shuffle_restored
+                                QueueShuffleResult.UNCHANGED -> null
+                            }
+                            if (msgRes != null) {
                                 coroutineScope.launch {
                                     snackbarHostState.currentSnackbarData?.dismiss()
                                     snackbarHostState.showSnackbar(
-                                        context.getString(R.string.msg_queue_shuffled),
+                                        context.getString(msgRes),
                                     )
                                 }
                             }

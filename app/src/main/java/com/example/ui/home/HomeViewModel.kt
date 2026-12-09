@@ -39,9 +39,9 @@ import com.example.platform.PlatformDetector
 import com.example.playback.DspEngineType
 import com.example.playback.PlaybackController
 import com.example.playback.PlaybackUiState
+import com.example.playback.QueueShuffleResult
 import com.example.ui.theme.AxiomThemePalette
 import kotlin.math.roundToInt
-import kotlin.random.Random
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -141,7 +141,6 @@ private data class LocalUiFilterState(
     val selectedPlaylistId: Long? = null,
     val selectedArtistName: String? = null,
     val powerSavingModeEnabled: Boolean = false,
-    val sortShuffleSeed: Long = System.currentTimeMillis(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -307,9 +306,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val playback = values[5] as PlaybackUiState
         val currentTrackLyrics = values[6] as TrackLyricsData
 
+        val statsByUri = statsList.associateBy { it.contentUri }
         val sortOrder = runCatching { SongSortOrder.valueOf(prefs.sortOrder) }
             .getOrDefault(SongSortOrder.ALPHABETICAL_AZ)
-        val sortedTracks = sortTracks(tracks, sortOrder, filter.sortShuffleSeed)
+        val sortedTracks = sortTracks(tracks, sortOrder, statsByUri)
 
         val query = filter.searchQuery.trim()
         val filtered = if (query.isEmpty()) {
@@ -432,7 +432,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             filteredTracks = filtered,
             hiddenTracks = persisted.secondary.hiddenTracks,
             trashTracks = persisted.secondary.trashTracks,
-            trackStatsByUri = statsList.associateBy { it.contentUri },
+            trackStatsByUri = statsByUri,
             favoriteUris = favoriteUris,
             knownLyricsUris = persisted.knownLyricsUris + demoUris,
             playlists = playlists,
@@ -505,23 +505,16 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private fun sortTracks(
         tracks: List<AudioTrack>,
         order: SongSortOrder,
-        shuffleSeed: Long,
+        statsByUri: Map<String, TrackStatsEntity>,
     ): List<AudioTrack> {
         if (tracks.isEmpty()) return emptyList()
         return when (order) {
             SongSortOrder.ALPHABETICAL_AZ -> tracks.sortedBy { it.title.lowercase() }
-            SongSortOrder.RECENT_FIRST -> {
-                val (known, unknown) = tracks.partition { it.dateAddedMs > 0L }
-                val distinctKnownTimestamps = known.map { it.dateAddedMs }.distinct().size
-                if (known.isEmpty() || (tracks.size > 1 && distinctKnownTimestamps <= 1 && unknown.isEmpty())) {
-                    // Arrival order cannot be distinguished -> fall back to random order
-                    tracks.shuffled(Random(shuffleSeed))
-                } else {
-                    val sortedKnown = known.sortedByDescending { it.dateAddedMs }
-                    val shuffledUnknown = unknown.shuffled(Random(shuffleSeed))
-                    sortedKnown + shuffledUnknown
-                }
-            }
+            SongSortOrder.MOST_PLAYED -> tracks.sortedWith(
+                compareByDescending<AudioTrack> { statsByUri[it.contentUri]?.playCount ?: 0 }
+                    .thenByDescending { statsByUri[it.contentUri]?.listenedMs ?: 0L }
+                    .thenBy { it.title.lowercase() },
+            )
         }
     }
 
@@ -629,9 +622,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setSortOrder(order: SongSortOrder) {
-        if (order == SongSortOrder.RECENT_FIRST) {
-            localFilterState.update { it.copy(sortShuffleSeed = System.currentTimeMillis()) }
-        }
         viewModelScope.launch {
             val current = repository.userPreferences.first()
             repository.savePreferences(current.copy(sortOrder = order.name))
@@ -686,7 +676,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     fun playTracksShuffled(tracks: List<AudioTrack>) {
         if (tracks.isEmpty()) return
         val shuffled = tracks.shuffled()
-        playbackController.playTrack(shuffled.first(), shuffled, markShuffled = true)
+        playbackController.playTrack(
+            track = shuffled.first(),
+            queue = shuffled,
+            markShuffled = true,
+            originalQueue = tracks,
+        )
         navigateTo(AxiomDestination.PLAYER)
     }
 
@@ -718,8 +713,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         playbackController.cycleRepeatMode()
     }
 
-    fun shuffleQueue(): Boolean {
-        return playbackController.shuffleQueuePreservingCurrent()
+    fun shuffleQueue(): QueueShuffleResult {
+        return playbackController.toggleQueueShuffle()
     }
 
     fun playQueueIndex(index: Int) {

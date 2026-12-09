@@ -7,8 +7,10 @@ import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.PresetReverb
 import android.media.audiofx.Virtualizer
 import android.os.Build
+import androidx.annotation.OptIn
 import androidx.annotation.RequiresApi
 import androidx.media3.common.AuxEffectInfo
+import androidx.media3.common.util.UnstableApi
 import com.example.model.EQ_BAND_FREQUENCIES_HZ
 import com.example.model.EQ_MAX_DB
 import com.example.model.EQ_MIN_DB
@@ -151,6 +153,7 @@ class EqualizerEngine {
         }
     }
 
+    @OptIn(UnstableApi::class)
     fun getAuxEffectInfo(): AuxEffectInfo {
         val reverb = presetReverb
         val active = latestState.slowedReverbEnabled && latestState.reverbLevel > 0.01f && reverb != null

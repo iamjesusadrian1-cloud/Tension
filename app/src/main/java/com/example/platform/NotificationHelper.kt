@@ -1,6 +1,8 @@
 package com.example.platform
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -78,9 +80,7 @@ object NotificationHelper {
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
-        runCatching {
-            NotificationManagerCompat.from(context).notify(NOTIF_ID_NEW_SONGS, notification)
-        }
+        postNotification(context, NOTIF_ID_NEW_SONGS, notification)
     }
 
     fun notifyPlaybackState(
@@ -106,9 +106,7 @@ object NotificationHelper {
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
-        runCatching {
-            NotificationManagerCompat.from(context).notify(NOTIF_ID_PLAYBACK, notification)
-        }
+        postNotification(context, NOTIF_ID_PLAYBACK, notification)
     }
 
     fun clearPlaybackNotification(context: Context) {
@@ -128,9 +126,7 @@ object NotificationHelper {
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
-        runCatching {
-            NotificationManagerCompat.from(context).notify(NOTIF_ID_SLEEP_TIMER, notification)
-        }
+        postNotification(context, NOTIF_ID_SLEEP_TIMER, notification)
     }
 
     fun notifyDriveBackupReminder(context: Context, songCount: Int) {
@@ -144,8 +140,18 @@ object NotificationHelper {
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
+        postNotification(context, NOTIF_ID_BACKUP, notification)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun postNotification(
+        context: Context,
+        notificationId: Int,
+        notification: Notification,
+    ) {
+        if (!hasNotificationPermission(context)) return
         runCatching {
-            NotificationManagerCompat.from(context).notify(NOTIF_ID_BACKUP, notification)
+            NotificationManagerCompat.from(context).notify(notificationId, notification)
         }
     }
 

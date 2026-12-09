@@ -4,7 +4,7 @@ import java.util.Locale
 
 enum class SongSortOrder {
     ALPHABETICAL_AZ,
-    RECENT_FIRST,
+    MOST_PLAYED,
 }
 
 data class AudioTrack(

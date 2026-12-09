@@ -29,28 +29,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -59,7 +51,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.AudioTrack
-import com.example.model.SongSortOrder
 import com.example.playback.PlaybackUiState
 import com.example.ui.components.SongFastScroller
 import com.example.ui.components.TrackArtwork
@@ -80,21 +71,12 @@ fun ArtistDetailScreen(
 ) {
     BackHandler(onBack = onBack)
 
-    var sortOrder by remember { mutableStateOf(SongSortOrder.RECENT_FIRST) }
-    var showSortMenu by remember { mutableStateOf(false) }
-    var showMoreMenu by remember { mutableStateOf(false) }
-
-    val displayedTracks = remember(artist.tracks, sortOrder) {
-        when (sortOrder) {
-            SongSortOrder.RECENT_FIRST -> artist.tracks
-            SongSortOrder.ALPHABETICAL_AZ -> artist.tracks.sortedBy { it.title.lowercase() }
-        }
-    }
+    val displayedTracks = artist.tracks
 
     val hasMiniPlayer = playbackState.currentTrack != null
     val currentPlayingUri = playbackState.currentTrack?.contentUri
     val listState = rememberLazyListState()
-    val isAlphabetical = sortOrder == SongSortOrder.ALPHABETICAL_AZ
+    val isAlphabetical = false
     val showFastScroller = rememberShouldShowFastScroller(
         trackCount = displayedTracks.size,
         listState = listState,
@@ -118,13 +100,13 @@ fun ArtistDetailScreen(
                 bottom = bottomClearance,
             ),
         ) {
-            // Top bar: Back pill on left, [Sort | More] pill on right
+            // Top bar: Back pill on left
             item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.Start,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Surface(
@@ -146,119 +128,6 @@ fun ArtistDetailScreen(
                                 contentDescription = stringResource(R.string.cd_back),
                                 tint = MaterialTheme.colorScheme.onBackground,
                                 modifier = Modifier.size(28.dp),
-                            )
-                        }
-                    }
-
-                    Box {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(
-                                width = 1.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                            ),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(
-                                    onClick = { showSortMenu = true },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .testTag("artist_detail_sort_button"),
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_sort_filter),
-                                        contentDescription = stringResource(R.string.cd_sort_filter),
-                                        tint = MaterialTheme.colorScheme.onBackground,
-                                        modifier = Modifier.size(21.dp),
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { showMoreMenu = true },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .testTag("artist_detail_more_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MoreVert,
-                                        contentDescription = stringResource(R.string.cd_more_options),
-                                        tint = MaterialTheme.colorScheme.onBackground,
-                                    )
-                                }
-                            }
-                        }
-
-                        DropdownMenu(
-                            expanded = showSortMenu,
-                            onDismissRequest = { showSortMenu = false },
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.sort_recent)) },
-                                trailingIcon = {
-                                    if (sortOrder == SongSortOrder.RECENT_FIRST) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                },
-                                onClick = {
-                                    sortOrder = SongSortOrder.RECENT_FIRST
-                                    showSortMenu = false
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.sort_alphabetical)) },
-                                trailingIcon = {
-                                    if (sortOrder == SongSortOrder.ALPHABETICAL_AZ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                },
-                                onClick = {
-                                    sortOrder = SongSortOrder.ALPHABETICAL_AZ
-                                    showSortMenu = false
-                                },
-                            )
-                        }
-
-                        DropdownMenu(
-                            expanded = showMoreMenu,
-                            onDismissRequest = { showMoreMenu = false },
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.action_play_artist)) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PlayArrow,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onPlayAll(displayedTracks)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.action_shuffle_artist)) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Shuffle,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onShufflePlay(displayedTracks)
-                                },
                             )
                         }
                     }

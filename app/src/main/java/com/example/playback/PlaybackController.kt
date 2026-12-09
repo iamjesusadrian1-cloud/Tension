@@ -2,12 +2,14 @@ package com.example.playback
 
 import android.content.Context
 import android.net.Uri
+import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.example.model.AudioSettingsState
 import com.example.model.AudioTrack
@@ -42,6 +44,12 @@ data class PlaybackUiState(
     val hasPrevious: Boolean = false,
 )
 
+enum class QueueShuffleResult {
+    SHUFFLED,
+    RESTORED,
+    UNCHANGED,
+}
+
 class PlaybackController(
     context: Context,
     private val onTrackStarted: (AudioTrack) -> Unit = {},
@@ -66,6 +74,7 @@ class PlaybackController(
     private var sleepTimerJob: Job? = null
     private var fadeJob: Job? = null
     private var activeQueue: List<AudioTrack> = emptyList()
+    private var preShuffleQueue: List<AudioTrack> = emptyList()
     private var isQueueShuffled: Boolean = false
     private var lastRecordedStartUri: String? = null
     private var slowedReverbEnabled: Boolean = false
@@ -127,6 +136,7 @@ class PlaybackController(
             // Keep UI speed separate when slowed+reverb scales actual rate
         }
 
+        @OptIn(UnstableApi::class)
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
             equalizerEngine.attachToSession(audioSessionId)
             exoPlayer.setAuxEffectInfo(equalizerEngine.getAuxEffectInfo())
@@ -148,6 +158,11 @@ class PlaybackController(
                 addListener(playerListener)
             }
 
+        attachInitialAudioSessionEffects()
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun attachInitialAudioSessionEffects() {
         val initialSessionId = exoPlayer.audioSessionId
         if (initialSessionId != C.AUDIO_SESSION_ID_UNSET && initialSessionId > 0) {
             equalizerEngine.attachToSession(initialSessionId)
@@ -159,9 +174,11 @@ class PlaybackController(
         track: AudioTrack,
         queue: List<AudioTrack>,
         markShuffled: Boolean = false,
+        originalQueue: List<AudioTrack>? = null,
     ) {
         val resolvedQueue = if (queue.any { it.contentUri == track.contentUri }) queue else listOf(track)
         activeQueue = resolvedQueue
+        preShuffleQueue = (originalQueue ?: resolvedQueue).toList()
         isQueueShuffled = markShuffled
         exoPlayer.shuffleModeEnabled = false
         lastRecordedStartUri = track.contentUri
@@ -240,11 +257,7 @@ class PlaybackController(
     }
 
     fun toggleShuffle() {
-        if (isQueueShuffled) {
-            isQueueShuffled = false
-            exoPlayer.shuffleModeEnabled = false
-            syncFromPlayer()
-        } else if (!shuffleQueuePreservingCurrent()) {
+        if (toggleQueueShuffle() == QueueShuffleResult.UNCHANGED && activeQueue.size <= 1) {
             exoPlayer.shuffleModeEnabled = !exoPlayer.shuffleModeEnabled
             syncFromPlayer()
         }
@@ -252,22 +265,67 @@ class PlaybackController(
 
     fun setShuffleEnabled(enabled: Boolean) {
         if (enabled) {
-            isQueueShuffled = true
+            if (!isQueueShuffled) {
+                toggleQueueShuffle()
+            }
         } else {
-            isQueueShuffled = false
-            exoPlayer.shuffleModeEnabled = false
+            if (isQueueShuffled) {
+                toggleQueueShuffle()
+            } else {
+                exoPlayer.shuffleModeEnabled = false
+                syncFromPlayer()
+            }
         }
-        syncFromPlayer()
     }
 
-    fun shuffleQueuePreservingCurrent(): Boolean {
-        if (activeQueue.size <= 1) return false
+    fun toggleQueueShuffle(): QueueShuffleResult {
+        if (activeQueue.isEmpty()) return QueueShuffleResult.UNCHANGED
         val curIdx = exoPlayer.currentMediaItemIndex.takeIf { it in activeQueue.indices }
             ?: activeQueue.indexOfFirst { it.contentUri == _playbackState.value.currentTrack?.contentUri }
                 .takeIf { it in activeQueue.indices }
             ?: 0
-        val current = activeQueue[curIdx]
-        val remaining = activeQueue.filterIndexed { index, _ -> index != curIdx }.shuffled()
+        val current = activeQueue.getOrNull(curIdx) ?: return QueueShuffleResult.UNCHANGED
+
+        if (isQueueShuffled) {
+            val restoredBase = preShuffleQueue.ifEmpty { activeQueue }
+            exoPlayer.shuffleModeEnabled = false
+            if (curIdx + 1 < exoPlayer.mediaItemCount) {
+                exoPlayer.removeMediaItems(curIdx + 1, exoPlayer.mediaItemCount)
+            }
+            if (curIdx > 0) {
+                exoPlayer.removeMediaItems(0, curIdx)
+            }
+            val restoredIdx = restoredBase.indexOfFirst { it.contentUri == current.contentUri }
+            if (restoredIdx >= 0) {
+                val before = restoredBase.subList(0, restoredIdx)
+                val after = restoredBase.subList(restoredIdx + 1, restoredBase.size)
+                if (before.isNotEmpty()) {
+                    exoPlayer.addMediaItems(0, before.map { it.toMediaItem() })
+                }
+                if (after.isNotEmpty()) {
+                    exoPlayer.addMediaItems(after.map { it.toMediaItem() })
+                }
+                activeQueue = restoredBase
+            } else {
+                val after = restoredBase.filter { it.contentUri != current.contentUri }
+                if (after.isNotEmpty()) {
+                    exoPlayer.addMediaItems(after.map { it.toMediaItem() })
+                }
+                activeQueue = listOf(current) + after
+            }
+            preShuffleQueue = activeQueue
+            isQueueShuffled = false
+            syncFromPlayer()
+            return QueueShuffleResult.RESTORED
+        }
+
+        if (activeQueue.size <= 1) return QueueShuffleResult.UNCHANGED
+        preShuffleQueue = activeQueue.toList()
+        val others = activeQueue.filterIndexed { index, _ -> index != curIdx }
+        var remaining = others.shuffled()
+        if (remaining.size > 1 && remaining == others) {
+            remaining = others.shuffled()
+        }
 
         exoPlayer.shuffleModeEnabled = false
         if (curIdx + 1 < exoPlayer.mediaItemCount) {
@@ -280,7 +338,7 @@ class PlaybackController(
         activeQueue = listOf(current) + remaining
         isQueueShuffled = true
         syncFromPlayer()
-        return true
+        return QueueShuffleResult.SHUFFLED
     }
 
     fun playQueueIndex(index: Int) {
@@ -315,6 +373,16 @@ class PlaybackController(
         val cleanedArtist = newArtist?.trim()?.takeIf { it.isNotEmpty() }
 
         activeQueue = activeQueue.map { item ->
+            if (item.contentUri == contentUri) {
+                item.copy(
+                    title = cleanedTitle,
+                    artist = cleanedArtist ?: item.artist,
+                )
+            } else {
+                item
+            }
+        }
+        preShuffleQueue = preShuffleQueue.map { item ->
             if (item.contentUri == contentUri) {
                 item.copy(
                     title = cleanedTitle,
@@ -370,6 +438,7 @@ class PlaybackController(
             exoPlayer.removeMediaItems(0, curIdx)
         }
         activeQueue = listOf(current)
+        preShuffleQueue = listOf(current)
         isQueueShuffled = false
         syncFromPlayer()
         return true
@@ -389,6 +458,7 @@ class PlaybackController(
         syncFromPlayer()
     }
 
+    @OptIn(UnstableApi::class)
     fun applyAudioSettings(settings: AudioSettingsState) {
         audioSettings = settings
         exoPlayer.skipSilenceEnabled = settings.skipSilenceEnabled
@@ -396,6 +466,7 @@ class PlaybackController(
         exoPlayer.volume = targetBaseVolume()
     }
 
+    @OptIn(UnstableApi::class)
     fun applyEqualizer(state: EqualizerState) {
         latestEqualizerState = state
         slowedReverbEnabled = state.slowedReverbEnabled
@@ -617,6 +688,7 @@ class PlaybackController(
     }
 
     fun clearTrackIfPlaying(contentUri: String) {
+        preShuffleQueue = preShuffleQueue.filterNot { it.contentUri == contentUri }
         val current = _playbackState.value.currentTrack ?: return
         val idxInQueue = activeQueue.indexOfFirst { it.contentUri == contentUri }
         if (current.contentUri != contentUri) {
@@ -647,6 +719,7 @@ class PlaybackController(
             exoPlayer.stop()
             exoPlayer.clearMediaItems()
             activeQueue = emptyList()
+            preShuffleQueue = emptyList()
             isQueueShuffled = false
             lastRecordedStartUri = null
             _playbackState.update {
@@ -672,6 +745,7 @@ class PlaybackController(
             exoPlayer.stop()
             exoPlayer.clearMediaItems()
             activeQueue = emptyList()
+            preShuffleQueue = emptyList()
             isQueueShuffled = false
             lastRecordedStartUri = null
             _playbackState.update {
