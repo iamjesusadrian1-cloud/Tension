@@ -12,7 +12,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
-import com.example.data.demo.DemoLibraryProvider
 import com.example.data.drive.GoogleDriveBackupManager
 import com.example.data.local.EqualizerSettingsEntity
 import com.example.data.local.PlaylistSummary
@@ -38,6 +37,7 @@ import com.example.platform.NotificationHelper
 import com.example.platform.PlatformDetector
 import com.example.playback.DspEngineType
 import com.example.playback.PlaybackController
+import com.example.playback.PlaybackRuntime
 import com.example.playback.PlaybackUiState
 import com.example.playback.QueueShuffleResult
 import com.example.ui.theme.AxiomThemePalette
@@ -98,7 +98,6 @@ data class HomeUiState(
     val activePalette: AxiomThemePalette = AxiomThemePalette.NEON_VICE,
     val customAccent: Color? = null,
     val savedCustomAccent: Color = Color(0xFFA855F7),
-    val demoModeEnabled: Boolean = false,
     val sortOrder: SongSortOrder = SongSortOrder.ALPHABETICAL_AZ,
     val searchQuery: String = "",
     val hasAudioPermission: Boolean = false,
@@ -145,37 +144,12 @@ private data class LocalUiFilterState(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository = AudioLibraryRepository(application)
+    private val repository = PlaybackRuntime.getRepository(application)
     private val driveBackupManager = GoogleDriveBackupManager(application, repository)
     private val driveLiveStatus = MutableStateFlow(DriveLiveProgress())
     private var latestNotificationSettings = NotificationSettingsState()
 
-    private val playbackController = PlaybackController(
-        context = application,
-        onTrackStarted = { track ->
-            viewModelScope.launch { repository.recordTrackStarted(track) }
-        },
-        onListeningElapsed = { track, deltaMs ->
-            viewModelScope.launch { repository.recordListeningProgress(track, deltaMs) }
-        },
-        onPlaybackVisualChanged = { track, isPlaying ->
-            if (track != null && latestNotificationSettings.notifyPlaybackStatus) {
-                NotificationHelper.notifyPlaybackState(
-                    context = getApplication(),
-                    title = track.title,
-                    artist = track.artist,
-                    isPlaying = isPlaying,
-                )
-            } else {
-                NotificationHelper.clearPlaybackNotification(getApplication())
-            }
-        },
-        onSleepTimerEnded = {
-            if (latestNotificationSettings.notifySleepTimer) {
-                NotificationHelper.notifySleepTimerFinished(getApplication())
-            }
-        },
-    )
+    private val playbackController: PlaybackController = PlaybackRuntime.getController(application)
 
     private val powerPrefs = application.getSharedPreferences("axiom_power_prefs", android.content.Context.MODE_PRIVATE)
     private var initialAutoScanConsumed = false
@@ -413,7 +387,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val selectedArtist = filter.selectedArtistName?.let { name ->
             artists.firstOrNull { it.name == name }
         }
-        val demoUris = tracks.asSequence().filter { it.isDemo }.map { it.contentUri }.toSet()
 
         HomeUiState(
             currentDestination = filter.currentDestination,
@@ -423,7 +396,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             activePalette = palette,
             customAccent = customAccent,
             savedCustomAccent = savedCustomAccent,
-            demoModeEnabled = prefs.demoModeEnabled,
             sortOrder = sortOrder,
             searchQuery = filter.searchQuery,
             hasAudioPermission = filter.hasAudioPermission,
@@ -434,7 +406,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             trashTracks = persisted.secondary.trashTracks,
             trackStatsByUri = statsByUri,
             favoriteUris = favoriteUris,
-            knownLyricsUris = persisted.knownLyricsUris + demoUris,
+            knownLyricsUris = persisted.knownLyricsUris,
             playlists = playlists,
             selectedPlaylist = selectedPlaylist,
             selectedPlaylistTracks = playlistTracks,
@@ -466,15 +438,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         NotificationHelper.ensureChannels(application)
+        if (playbackController.playbackState.value.currentTrack != null) {
+            PlaybackRuntime.ensurePlaybackServiceConnected(application)
+        }
         viewModelScope.launch {
             repository.purgeExpiredTrash()
         }
         if (checkAudioPermission()) {
             refreshLibrary()
-        }
-        viewModelScope.launch {
-            val prefs = repository.userPreferences.first()
-            playbackController.setSpeedAndPitch(prefs.playbackSpeed, prefs.pitchSemitones)
         }
         viewModelScope.launch {
             repository.userPreferences.collect { prefs ->
@@ -484,20 +455,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     notifySleepTimer = prefs.notifySleepTimer,
                     notifyBackupReminder = prefs.notifyBackupReminder,
                 )
-                playbackController.applyAudioSettings(
-                    AudioSettingsState(
-                        crossfadeSeconds = prefs.crossfadeSeconds.coerceIn(0, 12),
-                        gaplessEnabled = prefs.gaplessEnabled,
-                        volumeNormalization = prefs.volumeNormalization,
-                        skipSilenceEnabled = prefs.skipSilenceEnabled,
-                        fadeOnPauseEnabled = prefs.fadeOnPauseEnabled,
-                    ),
-                )
-            }
-        }
-        viewModelScope.launch {
-            repository.equalizerSettings.collect { entity ->
-                playbackController.applyEqualizer(entity.toModel())
+                PlaybackRuntime.updateNotificationSettings(latestNotificationSettings)
             }
         }
     }
@@ -981,19 +939,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setNotifyPlaybackStatus(enabled: Boolean) {
         updatePreferences { it.copy(notifyPlaybackStatus = enabled) }
-        if (!enabled) {
-            NotificationHelper.clearPlaybackNotification(getApplication())
-        } else {
-            val current = playbackController.playbackState.value
-            current.currentTrack?.let { tr ->
-                NotificationHelper.notifyPlaybackState(
-                    context = getApplication(),
-                    title = tr.title,
-                    artist = tr.artist,
-                    isPlaying = current.isPlaying,
-                )
-            }
-        }
+        NotificationHelper.clearPlaybackNotification(getApplication())
     }
 
     fun setNotifySleepTimer(enabled: Boolean) {
@@ -1002,12 +948,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setNotifyBackupReminder(enabled: Boolean) {
         updatePreferences { it.copy(notifyBackupReminder = enabled) }
-        if (enabled && uiState.value.allTracks.any { !it.isDemo }) {
+        if (enabled && uiState.value.allTracks.isNotEmpty()) {
             val prefs = uiState.value.driveBackup
             if (prefs.lastBackupMs == null) {
                 NotificationHelper.notifyDriveBackupReminder(
                     getApplication(),
-                    uiState.value.allTracks.count { !it.isDemo },
+                    uiState.value.allTracks.size,
                 )
             }
         }
@@ -1271,36 +1217,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setDemoModeEnabled(enabled: Boolean, onDone: (Boolean) -> Unit = {}) {
-        viewModelScope.launch {
-            if (!enabled) {
-                playbackController.clearIfDemo()
-            }
-            val current = repository.userPreferences.first()
-            repository.savePreferences(current.copy(demoModeEnabled = enabled))
-            if (enabled) {
-                val demoTracks = DemoLibraryProvider.getOrCreateDemoTracks(getApplication())
-                if (playbackController.playbackState.value.currentTrack == null && demoTracks.isNotEmpty()) {
-                    playbackController.playTrack(demoTracks.first(), demoTracks)
-                }
-            }
-            onDone(enabled)
-        }
-    }
-
-    fun openDemoPlayer() {
-        viewModelScope.launch {
-            val demoTracks = DemoLibraryProvider.getOrCreateDemoTracks(getApplication())
-            if (demoTracks.isNotEmpty()) {
-                val current = playbackController.playbackState.value.currentTrack
-                if (current == null || !current.isDemo) {
-                    playbackController.playTrack(demoTracks.first(), demoTracks)
-                }
-                navigateTo(AxiomDestination.PLAYER)
-            }
-        }
-    }
-
     fun selectPlaylist(playlistId: Long?) {
         localFilterState.update { it.copy(selectedPlaylistId = playlistId) }
     }
@@ -1350,7 +1266,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
-        playbackController.release()
+        // PlaybackController lives in PlaybackRuntime + AxiomPlaybackService so background playback persists.
         super.onCleared()
     }
 }

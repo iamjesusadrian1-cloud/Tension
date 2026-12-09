@@ -1,6 +1,7 @@
 package com.example
 
 import android.app.Activity
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
@@ -70,6 +71,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
+        handleOpenPlayerIntent(intent)
         setContent {
             val uiState by homeViewModel.uiState.collectAsStateWithLifecycle()
             val snackbarHostState = remember { SnackbarHostState() }
@@ -428,7 +430,6 @@ class MainActivity : ComponentActivity() {
                             activePalette = uiState.activePalette,
                             customAccent = uiState.customAccent,
                             savedCustomAccent = uiState.savedCustomAccent,
-                            demoModeEnabled = uiState.demoModeEnabled,
                             audioSettings = uiState.audioSettings,
                             notificationSettings = uiState.notificationSettings,
                             sleepTimer = uiState.sleepTimer,
@@ -463,23 +464,6 @@ class MainActivity : ComponentActivity() {
                             onDriveDisconnect = homeViewModel::disconnectDrive,
                             onDriveBackupNow = homeViewModel::backupToGoogleDrive,
                             onDriveRestoreNow = homeViewModel::restoreFromGoogleDrive,
-                            onToggleDemoMode = { enabled ->
-                                homeViewModel.setDemoModeEnabled(enabled) { isNowEnabled ->
-                                    coroutineScope.launch {
-                                        snackbarHostState.currentSnackbarData?.dismiss()
-                                        snackbarHostState.showSnackbar(
-                                            context.getString(
-                                                if (isNowEnabled) {
-                                                    R.string.msg_demo_enabled
-                                                } else {
-                                                    R.string.msg_demo_disabled
-                                                },
-                                            ),
-                                        )
-                                    }
-                                }
-                            },
-                            onOpenDemoPlayer = homeViewModel::openDemoPlayer,
                             onBack = { homeViewModel.navigateTo(AxiomDestination.HOME) },
                         )
                     }
@@ -717,6 +701,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleOpenPlayerIntent(intent)
+    }
+
+    private fun handleOpenPlayerIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_PLAYER, false) == true) {
+            intent.removeExtra(EXTRA_OPEN_PLAYER)
+            if (com.example.playback.PlaybackRuntime.getController(this).playbackState.value.currentTrack != null) {
+                homeViewModel.navigateTo(AxiomDestination.PLAYER)
+            }
+        }
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         homeViewModel.refreshPlatformInfo()
@@ -727,6 +726,10 @@ class MainActivity : ComponentActivity() {
             homeViewModel.togglePlayPause()
         }
         super.onStop()
+    }
+
+    companion object {
+        const val EXTRA_OPEN_PLAYER = "com.example.EXTRA_OPEN_PLAYER"
     }
 }
 

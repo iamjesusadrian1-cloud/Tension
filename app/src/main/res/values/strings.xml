@@ -95,13 +95,6 @@
     <string name="sheet_shuffle_label">Modo aleatorio</string>
     <string name="sheet_shuffle_on">Activado</string>
     <string name="sheet_shuffle_off">Desactivado</string>
-    <string name="settings_demo_section">Modo Demo (Temporal)</string>
-    <string name="settings_demo_title">Activar biblioteca de demostración</string>
-    <string name="settings_demo_subtitle">Carga 5 canciones imaginarias con carátula y audio generado para visualizar y probar el reproductor sin archivos locales.</string>
-    <string name="settings_demo_open_player">Abrir reproductor demo</string>
-    <string name="msg_demo_enabled">Modo Demo activado: 5 canciones de ejemplo cargadas.</string>
-    <string name="msg_demo_disabled">Modo Demo desactivado.</string>
-    <string name="badge_demo">DEMO</string>
     <string name="cd_equalizer">Ecualizador</string>
     <string name="eq_title">Ecualizador Pro</string>
     <string name="eq_subtitle_10band">Motor DSP de 10 bandas · DynamicsProcessing</string>
@@ -292,6 +285,9 @@
     <string name="drive_auth_cancelled">Autorización cancelada. Selecciona una cuenta de Google para continuar.</string>
     <string name="drive_auth_connecting">Conectando con tu cuenta de Google…</string>
     <string name="drive_auth_failed_code">No se pudo autorizar Google Drive (código %1$d). Revisa tu conexión e inténtalo de nuevo.</string>
+    <string name="drive_play_services_unavailable">Google Play Services no está disponible o necesita actualizarse para conectar Google Drive.</string>
+    <string name="drive_auth_network_error">Sin conexión a internet para autenticar tu cuenta de Google.</string>
+    <string name="drive_auth_config_error">Error de configuración de Google Sign-In (código 10). Vuelve a intentar o revisa la configuración OAuth.</string>
 
     <!-- Queue ("Fila") Overlay -->
     <string name="queue_title">Fila</string>
@@ -366,4 +362,12 @@
     <string name="ringtone_permission_title">Permiso para tono de llamada</string>
     <string name="ringtone_permission_body">Para cambiar tu tono de llamada, habilita \"Modificar configuración del sistema\" para Axiom Player y vuelve atrás.</string>
     <string name="ringtone_permission_action">Abrir ajustes</string>
+
+    <!-- System Media Notification & Home Screen Widget -->
+    <string name="notif_action_favorite">Me gusta</string>
+    <string name="notif_action_unfavorite">Quitar me gusta</string>
+    <string name="widget_description">Controla tu música, cambia canciones y marca favoritas desde la pantalla principal.</string>
+    <string name="widget_no_track_title">Axiom Player</string>
+    <string name="widget_no_track_subtitle">Toca para elegir una canción</string>
+    <string name="cd_widget_open_player">Abrir reproductor de Axiom Player</string>
 </resources>

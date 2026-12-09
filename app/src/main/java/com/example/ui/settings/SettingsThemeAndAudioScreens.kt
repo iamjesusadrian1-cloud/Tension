@@ -491,12 +491,6 @@ private fun PaletteSelectionCard(
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
                 )
-                val summary = "${palette.backgroundHex.toHexLabel()} · ${palette.surfaceHex.toHexLabel()} · ${palette.accentHex.toHexLabel()}"
-                Text(
-                    text = summary,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.68f),
-                )
             }
 
             if (isSelected) {
@@ -550,7 +544,7 @@ private fun CustomThemeSelectionCard(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = "${stringResource(R.string.settings_custom_theme_name)} · ${customColor.toHexLabel()}",
+                    text = stringResource(R.string.settings_custom_theme_name),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,

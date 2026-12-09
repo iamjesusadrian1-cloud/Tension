@@ -34,19 +34,15 @@ import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.NotificationsNone
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -93,7 +89,6 @@ fun SettingsScreen(
     activePalette: AxiomThemePalette,
     customAccent: Color?,
     savedCustomAccent: Color,
-    demoModeEnabled: Boolean,
     audioSettings: AudioSettingsState,
     notificationSettings: NotificationSettingsState,
     sleepTimer: SleepTimerState,
@@ -126,8 +121,6 @@ fun SettingsScreen(
     onDriveDisconnect: () -> Unit,
     onDriveBackupNow: (String, (String) -> Unit) -> Unit,
     onDriveRestoreNow: (String, (String) -> Unit) -> Unit,
-    onToggleDemoMode: (Boolean) -> Unit,
-    onOpenDemoPlayer: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -221,10 +214,7 @@ fun SettingsScreen(
                                 trashCount = trashTracks.size,
                                 sleepTimer = sleepTimer,
                                 driveBackup = driveBackup,
-                                demoModeEnabled = demoModeEnabled,
                                 onOpenPage = { activePage = it },
-                                onToggleDemoMode = onToggleDemoMode,
-                                onOpenDemoPlayer = onOpenDemoPlayer,
                             )
                         }
 
@@ -332,10 +322,7 @@ private fun SettingsHubList(
     trashCount: Int,
     sleepTimer: SleepTimerState,
     driveBackup: DriveBackupState,
-    demoModeEnabled: Boolean,
     onOpenPage: (SettingsSubPage) -> Unit,
-    onToggleDemoMode: (Boolean) -> Unit,
-    onOpenDemoPlayer: () -> Unit,
 ) {
     val themeSummary = if (customAccent != null) {
         stringResource(R.string.settings_custom_theme_name)
@@ -439,82 +426,6 @@ private fun SettingsHubList(
                     testTag = "settings_btn_drive",
                     onClick = { onOpenPage(SettingsSubPage.DRIVE_BACKUP) },
                 )
-            }
-        }
-
-        // Temporary Demo Mode card (kept at bottom as requested until removed later)
-        item {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("settings_demo_card"),
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = if (demoModeEnabled) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                    } else {
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                    },
-                ),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Science,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp),
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.settings_demo_section),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_demo_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                        Switch(
-                            checked = demoModeEnabled,
-                            onCheckedChange = onToggleDemoMode,
-                            modifier = Modifier.testTag("demo_mode_switch"),
-                        )
-                    }
-
-                    if (demoModeEnabled) {
-                        OutlinedButton(
-                            onClick = onOpenDemoPlayer,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(46.dp)
-                                .testTag("open_demo_player_button"),
-                            shape = RoundedCornerShape(12.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.size(6.dp))
-                            Text(stringResource(R.string.settings_demo_open_player))
-                        }
-                    }
-                }
             }
         }
 

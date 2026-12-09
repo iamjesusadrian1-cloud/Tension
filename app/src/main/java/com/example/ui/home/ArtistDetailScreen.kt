@@ -277,7 +277,7 @@ fun ArtistDetailScreen(
                 key = { it.contentUri },
             ) { track ->
                 val isCurrent = track.contentUri == currentPlayingUri
-                val hasLyrics = track.isDemo || track.contentUri in knownLyricsUris
+                val hasLyrics = track.contentUri in knownLyricsUris
                 ArtistTrackRow(
                     track = track,
                     isCurrent = isCurrent,

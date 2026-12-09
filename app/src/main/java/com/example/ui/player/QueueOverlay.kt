@@ -426,7 +426,7 @@ fun QueueOverlay(
                                     key = { idx, _ -> uniqueKeys.getOrElse(idx) { idx.toString() } },
                                 ) { index, item ->
                                     val isCurrent = index == playbackState.currentQueueIndex
-                                    val hasLyrics = item.isDemo || item.contentUri in knownLyricsUris
+                                    val hasLyrics = item.contentUri in knownLyricsUris
                                     QueueTrackRow(
                                         track = item,
                                         index = index,

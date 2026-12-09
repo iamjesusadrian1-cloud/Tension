@@ -7,7 +7,6 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.MediaStore
 import android.provider.OpenableColumns
-import com.example.data.demo.DemoLibraryProvider
 import com.example.data.local.AxiomDatabase
 import com.example.data.local.EqualizerSettingsEntity
 import com.example.data.local.FavoriteTrackEntity
@@ -57,19 +56,10 @@ class AudioLibraryRepository(private val context: Context) {
         .observePreferences()
         .map { it ?: UserPreferencesEntity() }
 
-    private val demoTracksFlow: Flow<List<AudioTrack>> = userPreferences.map { prefs ->
-        if (prefs.demoModeEnabled) {
-            DemoLibraryProvider.getOrCreateDemoTracks(context)
-        } else {
-            emptyList()
-        }
-    }
-
     private val rawMergedTracks: Flow<List<AudioTrack>> = combine(
         mediaStoreTracks,
         importedTrackDao.observeImportedTracks(),
-        demoTracksFlow,
-    ) { deviceTracks, imported, demoTracks ->
+    ) { deviceTracks, imported ->
         val seenUris = LinkedHashMap<String, AudioTrack>()
         deviceTracks.forEach { track ->
             seenUris[track.contentUri] = track
@@ -86,11 +76,6 @@ class AudioLibraryRepository(private val context: Context) {
                     albumArtUri = entity.albumArtUri,
                     dateAddedMs = entity.importedAt,
                 )
-            }
-        }
-        demoTracks.forEach { demo ->
-            if (!seenUris.containsKey(demo.contentUri)) {
-                seenUris[demo.contentUri] = demo
             }
         }
         seenUris.values.toList()

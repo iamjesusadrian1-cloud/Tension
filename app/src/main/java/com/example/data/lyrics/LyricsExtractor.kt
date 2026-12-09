@@ -3,7 +3,6 @@ package com.example.data.lyrics
 import android.content.Context
 import android.net.Uri
 import android.provider.MediaStore
-import com.example.data.demo.DemoLibraryProvider
 import com.example.model.AudioTrack
 import java.io.File
 import java.io.InputStream
@@ -87,9 +86,6 @@ object LyricsExtractor {
         context: Context,
         track: AudioTrack,
     ): String? = withContext(Dispatchers.IO) {
-        // 1. Demo tracks
-        DemoLibraryProvider.getLyricsForTrack(track)?.let { return@withContext it }
-
         val uri = runCatching { Uri.parse(track.contentUri) }.getOrNull() ?: return@withContext null
 
         // 2. Companion .lrc file beside local audio file if reachable

@@ -7,6 +7,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -56,6 +57,7 @@ class PlaybackController(
     private val onListeningElapsed: (AudioTrack, Long) -> Unit = { _, _ -> },
     private val onPlaybackVisualChanged: (AudioTrack?, Boolean) -> Unit = { _, _ -> },
     private val onSleepTimerEnded: () -> Unit = {},
+    private val onPlaybackSessionRequested: () -> Unit = {},
 ) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -70,6 +72,9 @@ class PlaybackController(
     val dspEngineType: StateFlow<DspEngineType> = equalizerEngine.engineType
 
     private val exoPlayer: ExoPlayer
+    internal val player: ExoPlayer
+        get() = exoPlayer
+
     private var progressJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var fadeJob: Job? = null
@@ -89,6 +94,7 @@ class PlaybackController(
             syncFromPlayer()
             onPlaybackVisualChanged(_playbackState.value.currentTrack, isPlaying)
             if (isPlaying) {
+                onPlaybackSessionRequested()
                 startProgressTicker()
             } else {
                 progressJob?.cancel()
@@ -124,6 +130,25 @@ class PlaybackController(
             syncFromPlayer()
         }
 
+        override fun onPlayerError(error: PlaybackException) {
+            progressJob?.cancel()
+            if (exoPlayer.hasNextMediaItem()) {
+                runCatching {
+                    exoPlayer.seekToNextMediaItem()
+                    exoPlayer.prepare()
+                    exoPlayer.play()
+                }.onFailure {
+                    exoPlayer.pause()
+                    syncFromPlayer()
+                    onPlaybackVisualChanged(_playbackState.value.currentTrack, false)
+                }
+            } else {
+                runCatching { exoPlayer.pause() }
+                syncFromPlayer()
+                onPlaybackVisualChanged(_playbackState.value.currentTrack, false)
+            }
+        }
+
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
             syncFromPlayer()
         }
@@ -138,8 +163,10 @@ class PlaybackController(
 
         @OptIn(UnstableApi::class)
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
-            equalizerEngine.attachToSession(audioSessionId)
-            exoPlayer.setAuxEffectInfo(equalizerEngine.getAuxEffectInfo())
+            runCatching {
+                equalizerEngine.attachToSession(audioSessionId)
+                exoPlayer.setAuxEffectInfo(equalizerEngine.getAuxEffectInfo())
+            }
         }
     }
 
@@ -163,10 +190,12 @@ class PlaybackController(
 
     @OptIn(UnstableApi::class)
     private fun attachInitialAudioSessionEffects() {
-        val initialSessionId = exoPlayer.audioSessionId
-        if (initialSessionId != C.AUDIO_SESSION_ID_UNSET && initialSessionId > 0) {
-            equalizerEngine.attachToSession(initialSessionId)
-            exoPlayer.setAuxEffectInfo(equalizerEngine.getAuxEffectInfo())
+        runCatching {
+            val initialSessionId = exoPlayer.audioSessionId
+            if (initialSessionId != C.AUDIO_SESSION_ID_UNSET && initialSessionId > 0) {
+                equalizerEngine.attachToSession(initialSessionId)
+                exoPlayer.setAuxEffectInfo(equalizerEngine.getAuxEffectInfo())
+            }
         }
     }
 
@@ -207,6 +236,42 @@ class PlaybackController(
         exoPlayer.volume = targetBaseVolume()
         exoPlayer.prepare()
         exoPlayer.play()
+        onPlaybackSessionRequested()
+        syncFromPlayer()
+    }
+
+    fun restoreSessionIfEmpty(
+        track: AudioTrack,
+        queue: List<AudioTrack>,
+        autoPlay: Boolean = false,
+    ) {
+        if (activeQueue.isNotEmpty() || exoPlayer.mediaItemCount > 0) return
+        val resolvedQueue = if (queue.any { it.contentUri == track.contentUri }) queue else listOf(track)
+        activeQueue = resolvedQueue
+        preShuffleQueue = resolvedQueue.toList()
+        isQueueShuffled = false
+        exoPlayer.shuffleModeEnabled = false
+        val items = resolvedQueue.map { it.toMediaItem() }
+        val startIndex = resolvedQueue.indexOfFirst { it.contentUri == track.contentUri }.coerceAtLeast(0)
+        _playbackState.update {
+            it.copy(
+                currentTrack = track,
+                queue = resolvedQueue,
+                currentQueueIndex = startIndex,
+                durationMs = track.durationMs.coerceAtLeast(0L),
+                positionMs = 0L,
+            )
+        }
+        exoPlayer.setMediaItems(items, startIndex, 0L)
+        applyStoredParameters()
+        exoPlayer.volume = targetBaseVolume()
+        exoPlayer.prepare()
+        if (autoPlay) {
+            lastRecordedStartUri = track.contentUri
+            onTrackStarted(track)
+            exoPlayer.play()
+            onPlaybackSessionRequested()
+        }
         syncFromPlayer()
     }
 
@@ -226,6 +291,7 @@ class PlaybackController(
             if (exoPlayer.playbackState == Player.STATE_IDLE && activeQueue.isNotEmpty()) {
                 exoPlayer.prepare()
             }
+            onPlaybackSessionRequested()
             if (audioSettings.fadeOnPauseEnabled) {
                 exoPlayer.volume = 0.05f
                 exoPlayer.play()
@@ -461,9 +527,11 @@ class PlaybackController(
     @OptIn(UnstableApi::class)
     fun applyAudioSettings(settings: AudioSettingsState) {
         audioSettings = settings
-        exoPlayer.skipSilenceEnabled = settings.skipSilenceEnabled
-        exoPlayer.pauseAtEndOfMediaItems = !settings.gaplessEnabled
-        exoPlayer.volume = targetBaseVolume()
+        runCatching {
+            exoPlayer.skipSilenceEnabled = settings.skipSilenceEnabled
+            exoPlayer.pauseAtEndOfMediaItems = !settings.gaplessEnabled
+            exoPlayer.volume = targetBaseVolume()
+        }
     }
 
     @OptIn(UnstableApi::class)
@@ -471,11 +539,13 @@ class PlaybackController(
         latestEqualizerState = state
         slowedReverbEnabled = state.slowedReverbEnabled
         slowedSpeed = state.slowedSpeed.coerceIn(0.65f, 0.95f)
-        if (exoPlayer.audioSessionId != C.AUDIO_SESSION_ID_UNSET && exoPlayer.audioSessionId > 0) {
-            equalizerEngine.attachToSession(exoPlayer.audioSessionId)
+        runCatching {
+            if (exoPlayer.audioSessionId != C.AUDIO_SESSION_ID_UNSET && exoPlayer.audioSessionId > 0) {
+                equalizerEngine.attachToSession(exoPlayer.audioSessionId)
+            }
+            equalizerEngine.applySettings(state)
+            exoPlayer.setAuxEffectInfo(equalizerEngine.getAuxEffectInfo())
         }
-        equalizerEngine.applySettings(state)
-        exoPlayer.setAuxEffectInfo(equalizerEngine.getAuxEffectInfo())
         applyStoredParameters()
     }
 
@@ -738,32 +808,6 @@ class PlaybackController(
         }
     }
 
-    fun clearIfDemo() {
-        val current = _playbackState.value.currentTrack
-        if (current?.isDemo == true) {
-            progressJob?.cancel()
-            exoPlayer.stop()
-            exoPlayer.clearMediaItems()
-            activeQueue = emptyList()
-            preShuffleQueue = emptyList()
-            isQueueShuffled = false
-            lastRecordedStartUri = null
-            _playbackState.update {
-                it.copy(
-                    currentTrack = null,
-                    queue = emptyList(),
-                    currentQueueIndex = -1,
-                    isPlaying = false,
-                    positionMs = 0L,
-                    durationMs = 0L,
-                    hasNext = false,
-                    hasPrevious = false,
-                )
-            }
-            onPlaybackVisualChanged(null, false)
-        }
-    }
-
     fun release() {
         progressJob?.cancel()
         sleepTimerJob?.cancel()
@@ -779,6 +823,7 @@ class PlaybackController(
             .setTitle(title)
             .setArtist(artist)
             .setAlbumTitle(album)
+            .setIsPlayable(true)
             .apply {
                 albumArtUri?.let { setArtworkUri(Uri.parse(it)) }
             }

@@ -298,20 +298,6 @@ fun SongListItem(
                             )
                         }
                     }
-                    if (track.isDemo) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.badge_demo),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
-                        }
-                    }
                 }
 
                 val subtitle = if (track.durationMs > 0L) {

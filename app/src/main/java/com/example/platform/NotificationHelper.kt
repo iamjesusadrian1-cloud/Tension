@@ -21,10 +21,10 @@ object NotificationHelper {
     const val CHANNEL_PLAYBACK = "axiom_playback_status"
     const val CHANNEL_SLEEP_TIMER = "axiom_sleep_timer"
 
-    private const val NOTIF_ID_NEW_SONGS = 1001
-    private const val NOTIF_ID_PLAYBACK = 1002
-    private const val NOTIF_ID_SLEEP_TIMER = 1003
-    private const val NOTIF_ID_BACKUP = 1004
+    private const val NOTIF_ID_NEW_SONGS = 2101
+    private const val NOTIF_ID_PLAYBACK = 2102
+    private const val NOTIF_ID_SLEEP_TIMER = 2103
+    private const val NOTIF_ID_BACKUP = 2104
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return

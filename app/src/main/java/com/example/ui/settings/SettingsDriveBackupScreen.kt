@@ -3,7 +3,6 @@ package com.example.ui.settings
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.MutableContextWrapper
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -39,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,13 +64,17 @@ import com.example.model.DriveBackupState
 import com.example.ui.components.formatBytes
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private enum class PendingDriveAction {
@@ -96,7 +100,7 @@ fun DriveBackupSubScreen(
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val coroutineScope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context, activity) { CredentialManager.create(activity ?: context) }
 
     var cachedAccessToken by rememberSaveable { mutableStateOf<String?>(null) }
     var cachedTokenTimeMs by rememberSaveable { mutableLongStateOf(0L) }
@@ -104,9 +108,12 @@ fun DriveBackupSubScreen(
     var isAuthorizing by remember { mutableStateOf(false) }
     var localErrorMessage by remember { mutableStateOf<String?>(null) }
 
-    if (state.statusMessage?.contains("401") == true && cachedAccessToken != null) {
-        cachedAccessToken = null
-        cachedTokenTimeMs = 0L
+    LaunchedEffect(state.statusMessage) {
+        val msg = state.statusMessage.orEmpty()
+        if ((msg.contains("401") || msg.contains("403")) && cachedAccessToken != null) {
+            cachedAccessToken = null
+            cachedTokenTimeMs = 0L
+        }
     }
 
     fun dispatchAuthorizedAction(action: PendingDriveAction, token: String) {
@@ -124,6 +131,16 @@ fun DriveBackupSubScreen(
         isAuthorizing = false
         localErrorMessage = message
         onShowMessage(message)
+    }
+
+    fun mapApiExceptionMessage(statusCode: Int): String {
+        return when (statusCode) {
+            CommonStatusCodes.CANCELED, 12501 -> context.getString(R.string.drive_auth_cancelled)
+            CommonStatusCodes.NETWORK_ERROR -> context.getString(R.string.drive_auth_network_error)
+            CommonStatusCodes.SIGN_IN_REQUIRED -> context.getString(R.string.drive_auth_error)
+            CommonStatusCodes.DEVELOPER_ERROR -> context.getString(R.string.drive_auth_config_error)
+            else -> context.getString(R.string.drive_auth_failed_code, statusCode)
+        }
     }
 
     val authLauncher = rememberLauncherForActivityResult(
@@ -150,14 +167,13 @@ fun DriveBackupSubScreen(
             }.onFailure { err ->
                 Log.w(TAG, "getAuthorizationResultFromIntent failed", err)
                 val msg = if (err is ApiException) {
-                    context.getString(R.string.drive_auth_failed_code, err.statusCode)
+                    mapApiExceptionMessage(err.statusCode)
                 } else {
                     context.getString(R.string.drive_auth_error)
                 }
                 reportAuthFailure(msg)
             }
         } else {
-            // Inspect result.data in case Play Services attached an ApiException / status code
             val apiError = result.data?.let { intentData ->
                 runCatching {
                     Identity.getAuthorizationClient(act).getAuthorizationResultFromIntent(intentData)
@@ -168,8 +184,8 @@ fun DriveBackupSubScreen(
                 "Authorization activity ended with resultCode=${result.resultCode}",
                 apiError,
             )
-            val msg = if (apiError is ApiException && apiError.statusCode != 16) {
-                context.getString(R.string.drive_auth_failed_code, apiError.statusCode)
+            val msg = if (apiError is ApiException) {
+                mapApiExceptionMessage(apiError.statusCode)
             } else {
                 context.getString(R.string.drive_auth_cancelled)
             }
@@ -193,7 +209,12 @@ fun DriveBackupSubScreen(
                 if (authResult.hasResolution()) {
                     val intentSender = authResult.pendingIntent?.intentSender
                     if (intentSender != null) {
-                        authLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
+                        runCatching {
+                            authLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
+                        }.onFailure { launchErr ->
+                            Log.w(TAG, "Failed to launch Google Drive consent intent", launchErr)
+                            reportAuthFailure(context.getString(R.string.drive_auth_error))
+                        }
                     } else {
                         Log.w(TAG, "hasResolution() was true but pendingIntent was null")
                         reportAuthFailure(context.getString(R.string.drive_auth_error))
@@ -212,7 +233,7 @@ fun DriveBackupSubScreen(
             .addOnFailureListener { err ->
                 Log.w(TAG, "AuthorizationClient.authorize failed", err)
                 val msg = if (err is ApiException) {
-                    context.getString(R.string.drive_auth_failed_code, err.statusCode)
+                    mapApiExceptionMessage(err.statusCode)
                 } else {
                     context.getString(R.string.drive_auth_error)
                 }
@@ -235,6 +256,16 @@ fun DriveBackupSubScreen(
         val act = activity
         if (act == null) {
             reportAuthFailure(context.getString(R.string.drive_auth_error))
+            return
+        }
+
+        val playAvailability = GoogleApiAvailability.getInstance()
+        val playStatus = playAvailability.isGooglePlayServicesAvailable(act)
+        if (playStatus != ConnectionResult.SUCCESS) {
+            if (playAvailability.isUserResolvableError(playStatus)) {
+                runCatching { playAvailability.getErrorDialog(act, playStatus, 9001)?.show() }
+            }
+            reportAuthFailure(context.getString(R.string.drive_play_services_unavailable))
             return
         }
 
@@ -261,11 +292,17 @@ fun DriveBackupSubScreen(
                         .addCredentialOption(signInOption)
                         .build()
 
-                    val credResult = runCatching {
-                        credentialManager.getCredential(
-                            context = MutableContextWrapper(act),
-                            request = credRequest,
+                    val credResult = try {
+                        Result.success(
+                            credentialManager.getCredential(
+                                context = act,
+                                request = credRequest,
+                            ),
                         )
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Throwable) {
+                        Result.failure(t)
                     }
 
                     credResult.onSuccess { response ->

@@ -107,7 +107,7 @@ dependencies {
   implementation(libs.androidx.room.runtime)
   implementation(libs.coil.compose)
   implementation(libs.androidx.media3.exoplayer)
-  // implementation(libs.androidx.media3.session)
+  implementation(libs.androidx.media3.session)
   implementation(libs.androidx.media3.common)
   implementation(libs.converter.moshi)
   implementation(libs.firebase.ai)

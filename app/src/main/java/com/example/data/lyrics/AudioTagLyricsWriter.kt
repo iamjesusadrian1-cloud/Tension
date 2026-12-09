@@ -37,9 +37,6 @@ object AudioTagLyricsWriter {
         syncedLines: List<Pair<Long, String>>,
         rawLrcText: String,
     ): AudioLyricsWriteResult = withContext(Dispatchers.IO) {
-        if (track.isDemo) {
-            return@withContext AudioLyricsWriteResult.SavedAppOnly
-        }
         val uri = runCatching { Uri.parse(track.contentUri) }.getOrNull()
             ?: return@withContext AudioLyricsWriteResult.SavedAppOnly
 
