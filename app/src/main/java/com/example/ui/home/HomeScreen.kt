@@ -29,8 +29,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Smartphone
-import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -73,7 +71,6 @@ fun HomeScreen(
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenPlayer: () -> Unit,
-    onOpenTrackControls: (AudioTrack) -> Unit,
     onTrackLongClick: (AudioTrack) -> Unit = {},
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
@@ -130,14 +127,6 @@ fun HomeScreen(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.statusBars,
-        snackbarHost = {
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier.padding(
-                    bottom = if (uiState.playback.currentTrack != null) 88.dp else 16.dp,
-                ),
-            )
-        },
         topBar = {
             Column(
                 modifier = Modifier
@@ -169,45 +158,14 @@ fun HomeScreen(
                                     ),
                             )
 
-                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Text(
-                                    text = stringResource(R.string.app_name),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    fontStyle = FontStyle.Italic,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-
-                                Row(
-                                    modifier = Modifier.testTag("platform_badge"),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = if (uiState.platformInfo.isTv) {
-                                            Icons.Rounded.Tv
-                                        } else {
-                                            Icons.Rounded.Smartphone
-                                        },
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(12.dp),
-                                    )
-                                    Text(
-                                        text = stringResource(
-                                            if (uiState.platformInfo.isTv) {
-                                                R.string.platform_badge_tv
-                                            } else {
-                                                R.string.platform_badge_smartphone
-                                            },
-                                        ),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
+                            Text(
+                                text = stringResource(R.string.app_name),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                fontStyle = FontStyle.Italic,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     },
                     actions = {
@@ -312,7 +270,6 @@ fun HomeScreen(
                                     viewModel.playTrack(track, uiState.sortedTracks)
                                 },
                                 onTrackLongClick = onTrackLongClick,
-                                onMoreClick = onOpenTrackControls,
                                 onScanDeviceClick = {
                                     if (uiState.hasAudioPermission) {
                                         viewModel.refreshLibrary()
@@ -331,6 +288,10 @@ fun HomeScreen(
                                 playlists = uiState.playlists,
                                 selectedPlaylist = uiState.selectedPlaylist,
                                 selectedPlaylistTracks = uiState.selectedPlaylistTracks,
+                                favoriteTracks = uiState.favoriteTracks,
+                                recentTracks = uiState.recentTracks,
+                                mostPlayedTracks = uiState.mostPlayedTracks,
+                                trackStatsByUri = uiState.trackStatsByUri,
                                 currentPlayingUri = uiState.playback.currentTrack?.contentUri,
                                 isPlaying = uiState.playback.isPlaying,
                                 hasMiniPlayer = hasMiniPlayer,
@@ -338,8 +299,8 @@ fun HomeScreen(
                                 onCreatePlaylist = { name -> viewModel.createPlaylist(name) },
                                 onDeletePlaylist = viewModel::deletePlaylist,
                                 onPlayTrack = viewModel::playTrack,
+                                onPlayShuffled = viewModel::playTracksShuffled,
                                 onTrackLongClick = onTrackLongClick,
-                                onMoreClick = onOpenTrackControls,
                             )
                         }
 
@@ -356,12 +317,12 @@ fun HomeScreen(
                         LibraryTab.ALBUMS -> {
                             AlbumsTabView(
                                 albums = uiState.albums,
+                                currentPlayingUri = uiState.playback.currentTrack?.contentUri,
+                                isPlaying = uiState.playback.isPlaying,
                                 hasMiniPlayer = hasMiniPlayer,
-                                onPlayGroup = { groupTracks ->
-                                    groupTracks.firstOrNull()?.let { first ->
-                                        viewModel.playTrack(first, groupTracks)
-                                    }
-                                },
+                                onPlayTrack = viewModel::playTrack,
+                                onPlayShuffled = viewModel::playTracksShuffled,
+                                onTrackLongClick = onTrackLongClick,
                             )
                         }
                     }

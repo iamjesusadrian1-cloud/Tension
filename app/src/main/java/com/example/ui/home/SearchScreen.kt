@@ -59,7 +59,6 @@ fun SearchScreen(
     onSearchQueryChange: (String) -> Unit,
     onTrackClick: (AudioTrack) -> Unit,
     onTrackLongClick: (AudioTrack) -> Unit = {},
-    onMoreClick: (AudioTrack) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -234,7 +233,7 @@ fun SearchScreen(
                                 start = 16.dp,
                                 end = 16.dp,
                                 top = 6.dp,
-                                bottom = if (hasMiniPlayer) 104.dp else 24.dp,
+                                bottom = if (hasMiniPlayer) 124.dp else 24.dp,
                             ),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
@@ -246,7 +245,6 @@ fun SearchScreen(
                                     isPlaying = isCurrent && playbackState.isPlaying,
                                     onClick = { onTrackClick(track) },
                                     onLongClick = { onTrackLongClick(track) },
-                                    onMoreClick = { onMoreClick(track) },
                                 )
                             }
                         }

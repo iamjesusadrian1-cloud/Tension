@@ -63,6 +63,7 @@ import com.example.model.SongSortOrder
 import com.example.playback.PlaybackUiState
 import com.example.ui.components.SongFastScroller
 import com.example.ui.components.TrackArtwork
+import com.example.ui.components.rememberLibraryBottomPadding
 import com.example.ui.components.rememberShouldShowFastScroller
 
 @Composable
@@ -98,6 +99,7 @@ fun ArtistDetailScreen(
         trackCount = displayedTracks.size,
         listState = listState,
     )
+    val bottomClearance = rememberLibraryBottomPadding(hasMiniPlayer)
 
     Box(
         modifier = modifier
@@ -113,12 +115,7 @@ fun ArtistDetailScreen(
                 .statusBarsPadding()
                 .testTag("artist_detail_list"),
             contentPadding = PaddingValues(
-                end = when {
-                    showFastScroller && isAlphabetical -> 24.dp
-                    showFastScroller -> 16.dp
-                    else -> 0.dp
-                },
-                bottom = if (hasMiniPlayer) 108.dp else 28.dp,
+                bottom = bottomClearance,
             ),
         ) {
             // Top bar: Back pill on left, [Sort | More] pill on right
@@ -423,23 +420,19 @@ fun ArtistDetailScreen(
             }
         }
 
-        AnimatedVisibility(
-            visible = showFastScroller,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(
-                    end = 4.dp,
-                    top = 64.dp,
-                    bottom = if (hasMiniPlayer) 96.dp else 16.dp,
-                ),
-        ) {
+        if (showFastScroller) {
             SongFastScroller(
                 tracks = displayedTracks,
                 listState = listState,
                 isAlphabetical = isAlphabetical,
                 headerItemCount = 2,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(
+                        end = 4.dp,
+                        top = 64.dp,
+                        bottom = (bottomClearance - 16.dp).coerceAtLeast(16.dp),
+                    ),
             )
         }
     }

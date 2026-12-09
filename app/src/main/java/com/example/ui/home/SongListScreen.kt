@@ -34,7 +34,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
@@ -66,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.local.PlaylistSummary
 import com.example.model.AudioTrack
@@ -73,6 +73,7 @@ import com.example.model.SongSortOrder
 import com.example.model.formatDuration
 import com.example.ui.components.SongFastScroller
 import com.example.ui.components.TrackArtwork
+import com.example.ui.components.rememberLibraryBottomPadding
 import com.example.ui.components.rememberShouldShowFastScroller
 
 @Composable
@@ -88,7 +89,6 @@ fun SongListScreen(
     onDismissSortMenu: () -> Unit,
     onTrackClick: (AudioTrack) -> Unit,
     onTrackLongClick: (AudioTrack) -> Unit = {},
-    onMoreClick: (AudioTrack) -> Unit,
     onScanDeviceClick: () -> Unit,
     onImportAudioClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -132,11 +132,7 @@ fun SongListScreen(
                     trackCount = tracks.size,
                     listState = listState,
                 )
-                val endListPadding = when {
-                    showFastScroller && isAlphabetical -> 36.dp
-                    showFastScroller -> 28.dp
-                    else -> 16.dp
-                }
+                val bottomClearance = rememberLibraryBottomPadding(hasMiniPlayer)
 
                 Box(modifier = Modifier.fillMaxSize()) {
                     LazyColumn(
@@ -146,9 +142,9 @@ fun SongListScreen(
                             .testTag("song_lazy_column"),
                         contentPadding = PaddingValues(
                             start = 16.dp,
-                            end = endListPadding,
+                            end = 16.dp,
                             top = 8.dp,
-                            bottom = if (hasMiniPlayer) 104.dp else 24.dp,
+                            bottom = bottomClearance,
                         ),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -163,27 +159,22 @@ fun SongListScreen(
                                 isPlaying = isCurrent && isPlaying,
                                 onClick = { onTrackClick(track) },
                                 onLongClick = { onTrackLongClick(track) },
-                                onMoreClick = { onMoreClick(track) },
                             )
                         }
                     }
 
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = showFastScroller,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .padding(
-                                end = 4.dp,
-                                top = 12.dp,
-                                bottom = if (hasMiniPlayer) 96.dp else 16.dp,
-                            ),
-                    ) {
+                    if (showFastScroller) {
                         SongFastScroller(
                             tracks = tracks,
                             listState = listState,
                             isAlphabetical = isAlphabetical,
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(
+                                    end = 4.dp,
+                                    top = 12.dp,
+                                    bottom = (bottomClearance - 16.dp).coerceAtLeast(16.dp),
+                                ),
                         )
                     }
                 }
@@ -199,9 +190,9 @@ fun SongListItem(
     isCurrent: Boolean,
     isPlaying: Boolean,
     onClick: () -> Unit,
-    onMoreClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    playCountBadge: Int? = null,
 ) {
 
     Surface(
@@ -231,7 +222,7 @@ fun SongListItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -281,6 +272,32 @@ fun SongListItem(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (playCountBadge != null && playCountBadge > 0) {
+                        val playLabel = if (playCountBadge == 1) {
+                            stringResource(R.string.play_count_singular)
+                        } else {
+                            stringResource(R.string.play_count_plural, playCountBadge)
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                            ),
+                        ) {
+                            Text(
+                                text = playLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    lineHeight = 12.sp,
+                                ),
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
                     if (track.isDemo) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
@@ -308,19 +325,6 @@ fun SongListItem(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            IconButton(
-                onClick = onMoreClick,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("song_more_button_${track.id}"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MoreVert,
-                    contentDescription = stringResource(R.string.cd_more_options),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

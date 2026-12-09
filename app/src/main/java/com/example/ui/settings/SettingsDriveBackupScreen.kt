@@ -3,6 +3,8 @@ package com.example.ui.settings
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.MutableContextWrapper
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,7 +28,10 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Compress
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -35,8 +40,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,21 +53,34 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
 import com.example.R
 import com.example.model.DriveBackupState
 import com.example.ui.components.formatBytes
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.Scope
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 private enum class PendingDriveAction {
     CONNECT_ONLY,
     BACKUP,
     RESTORE,
 }
+
+private const val TOKEN_CACHE_TTL_MS = 45 * 60 * 1000L
+private const val TAG = "DriveAuth"
 
 @Composable
 fun DriveBackupSubScreen(
@@ -74,49 +95,89 @@ fun DriveBackupSubScreen(
 ) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
-    var cachedAccessToken by remember { mutableStateOf<String?>(null) }
-    var pendingAction by remember { mutableStateOf(PendingDriveAction.CONNECT_ONLY) }
+    val coroutineScope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    var cachedAccessToken by rememberSaveable { mutableStateOf<String?>(null) }
+    var cachedTokenTimeMs by rememberSaveable { mutableLongStateOf(0L) }
+    var pendingAction by rememberSaveable { mutableStateOf(PendingDriveAction.CONNECT_ONLY) }
+    var isAuthorizing by remember { mutableStateOf(false) }
+    var localErrorMessage by remember { mutableStateOf<String?>(null) }
+
+    if (state.statusMessage?.contains("401") == true && cachedAccessToken != null) {
+        cachedAccessToken = null
+        cachedTokenTimeMs = 0L
+    }
+
+    fun dispatchAuthorizedAction(action: PendingDriveAction, token: String) {
+        localErrorMessage = null
+        cachedAccessToken = token
+        cachedTokenTimeMs = System.currentTimeMillis()
+        when (action) {
+            PendingDriveAction.CONNECT_ONLY -> onAuthorized(token)
+            PendingDriveAction.BACKUP -> onStartBackup(token)
+            PendingDriveAction.RESTORE -> onStartRestore(token)
+        }
+    }
+
+    fun reportAuthFailure(message: String) {
+        isAuthorizing = false
+        localErrorMessage = message
+        onShowMessage(message)
+    }
 
     val authLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK && activity != null) {
+        isAuthorizing = false
+        val act = activity
+        if (act == null) {
+            reportAuthFailure(context.getString(R.string.drive_auth_error))
+            return@rememberLauncherForActivityResult
+        }
+
+        if (result.resultCode == Activity.RESULT_OK) {
             runCatching {
-                val authResult = Identity.getAuthorizationClient(activity)
+                val authResult = Identity.getAuthorizationClient(act)
                     .getAuthorizationResultFromIntent(result.data)
                 val token = authResult.accessToken
                 if (!token.isNullOrBlank()) {
-                    cachedAccessToken = token
-                    when (pendingAction) {
-                        PendingDriveAction.CONNECT_ONLY -> onAuthorized(token)
-                        PendingDriveAction.BACKUP -> onStartBackup(token)
-                        PendingDriveAction.RESTORE -> onStartRestore(token)
-                    }
+                    dispatchAuthorizedAction(pendingAction, token)
                 } else {
-                    onShowMessage(context.getString(R.string.drive_auth_error))
+                    Log.w(TAG, "Authorization returned RESULT_OK with null access token")
+                    reportAuthFailure(context.getString(R.string.drive_auth_error))
                 }
-            }.onFailure {
-                onShowMessage(context.getString(R.string.drive_auth_error))
+            }.onFailure { err ->
+                Log.w(TAG, "getAuthorizationResultFromIntent failed", err)
+                val msg = if (err is ApiException) {
+                    context.getString(R.string.drive_auth_failed_code, err.statusCode)
+                } else {
+                    context.getString(R.string.drive_auth_error)
+                }
+                reportAuthFailure(msg)
             }
+        } else {
+            // Inspect result.data in case Play Services attached an ApiException / status code
+            val apiError = result.data?.let { intentData ->
+                runCatching {
+                    Identity.getAuthorizationClient(act).getAuthorizationResultFromIntent(intentData)
+                }.exceptionOrNull()
+            }
+            Log.w(
+                TAG,
+                "Authorization activity ended with resultCode=${result.resultCode}",
+                apiError,
+            )
+            val msg = if (apiError is ApiException && apiError.statusCode != 16) {
+                context.getString(R.string.drive_auth_failed_code, apiError.statusCode)
+            } else {
+                context.getString(R.string.drive_auth_cancelled)
+            }
+            reportAuthFailure(msg)
         }
     }
 
-    fun requestDriveAuthorization(action: PendingDriveAction) {
-        val currentToken = cachedAccessToken
-        if (!currentToken.isNullOrBlank() && action != PendingDriveAction.CONNECT_ONLY) {
-            when (action) {
-                PendingDriveAction.BACKUP -> onStartBackup(currentToken)
-                PendingDriveAction.RESTORE -> onStartRestore(currentToken)
-                PendingDriveAction.CONNECT_ONLY -> Unit
-            }
-            return
-        }
-        val act = activity
-        if (act == null) {
-            onShowMessage(context.getString(R.string.drive_auth_error))
-            return
-        }
-        pendingAction = action
+    fun launchDriveScopeAuthorization(act: Activity, action: PendingDriveAction) {
         val authRequest = AuthorizationRequest.builder()
             .setRequestedScopes(
                 listOf(
@@ -134,25 +195,103 @@ fun DriveBackupSubScreen(
                     if (intentSender != null) {
                         authLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
                     } else {
-                        onShowMessage(context.getString(R.string.drive_auth_error))
+                        Log.w(TAG, "hasResolution() was true but pendingIntent was null")
+                        reportAuthFailure(context.getString(R.string.drive_auth_error))
                     }
                 } else {
+                    isAuthorizing = false
                     val token = authResult.accessToken
                     if (!token.isNullOrBlank()) {
-                        cachedAccessToken = token
-                        when (action) {
-                            PendingDriveAction.CONNECT_ONLY -> onAuthorized(token)
-                            PendingDriveAction.BACKUP -> onStartBackup(token)
-                            PendingDriveAction.RESTORE -> onStartRestore(token)
-                        }
+                        dispatchAuthorizedAction(action, token)
                     } else {
-                        onShowMessage(context.getString(R.string.drive_auth_error))
+                        Log.w(TAG, "Silent authorization returned null token")
+                        reportAuthFailure(context.getString(R.string.drive_auth_error))
                     }
                 }
             }
-            .addOnFailureListener {
-                onShowMessage(context.getString(R.string.drive_auth_error))
+            .addOnFailureListener { err ->
+                Log.w(TAG, "AuthorizationClient.authorize failed", err)
+                val msg = if (err is ApiException) {
+                    context.getString(R.string.drive_auth_failed_code, err.statusCode)
+                } else {
+                    context.getString(R.string.drive_auth_error)
+                }
+                reportAuthFailure(msg)
             }
+    }
+
+    fun requestDriveAuthorization(action: PendingDriveAction) {
+        if (isAuthorizing || state.isBusy) return
+        localErrorMessage = null
+
+        val currentToken = cachedAccessToken
+        val isTokenFresh = !currentToken.isNullOrBlank() &&
+            (System.currentTimeMillis() - cachedTokenTimeMs) < TOKEN_CACHE_TTL_MS
+        if (isTokenFresh && action != PendingDriveAction.CONNECT_ONLY) {
+            dispatchAuthorizedAction(action, currentToken!!)
+            return
+        }
+
+        val act = activity
+        if (act == null) {
+            reportAuthFailure(context.getString(R.string.drive_auth_error))
+            return
+        }
+
+        pendingAction = action
+        isAuthorizing = true
+
+        // If user hasn't signed in yet, run Google Sign-In via Credential Manager first so
+        // Play Services sets the app's default account cleanly before Drive scope authorization.
+        if (!state.isConnected) {
+            coroutineScope.launch {
+                val webClientId = runCatching {
+                    context.getString(R.string.default_web_client_id)
+                }.getOrNull().orEmpty()
+
+                if (webClientId.isNotBlank()) {
+                    val signInOption = GetSignInWithGoogleOption.Builder(webClientId).build()
+                    val credRequest = GetCredentialRequest.Builder()
+                        .addCredentialOption(signInOption)
+                        .build()
+
+                    val credResult = runCatching {
+                        credentialManager.getCredential(
+                            context = MutableContextWrapper(act),
+                            request = credRequest,
+                        )
+                    }
+
+                    credResult.onSuccess { response ->
+                        val cred = response.credential
+                        if (cred is CustomCredential &&
+                            cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+                        ) {
+                            runCatching { GoogleIdTokenCredential.createFrom(cred.data) }
+                        }
+                        launchDriveScopeAuthorization(act, action)
+                        return@launch
+                    }.onFailure { err ->
+                        when (err) {
+                            is GetCredentialCancellationException -> {
+                                Log.w(TAG, "Credential Manager sign-in cancelled", err)
+                                reportAuthFailure(context.getString(R.string.drive_auth_cancelled))
+                                return@launch
+                            }
+                            is GetCredentialException -> {
+                                Log.w(TAG, "Credential Manager fallback to AuthorizationClient", err)
+                            }
+                            else -> {
+                                Log.w(TAG, "Unexpected Credential Manager error", err)
+                            }
+                        }
+                    }
+                }
+                launchDriveScopeAuthorization(act, action)
+            }
+        } else {
+            launchDriveScopeAuthorization(act, action)
+        }
     }
 
     LazyColumn(
@@ -194,7 +333,7 @@ fun DriveBackupSubScreen(
                             modifier = Modifier.size(46.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                androidx.compose.material3.Icon(
+                                Icon(
                                     imageVector = Icons.Rounded.CloudDone,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
@@ -208,9 +347,13 @@ fun DriveBackupSubScreen(
                                 fontWeight = FontWeight.Bold,
                             )
                             Text(
-                                text = state.connectedEmail ?: stringResource(R.string.drive_not_connected),
+                                text = when {
+                                    isAuthorizing -> stringResource(R.string.drive_auth_connecting)
+                                    state.connectedEmail != null -> state.connectedEmail
+                                    else -> stringResource(R.string.drive_not_connected)
+                                },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (state.isConnected) {
+                                color = if (state.isConnected || isAuthorizing) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -221,11 +364,46 @@ fun DriveBackupSubScreen(
                             TextButton(
                                 onClick = {
                                     cachedAccessToken = null
+                                    cachedTokenTimeMs = 0L
+                                    localErrorMessage = null
+                                    coroutineScope.launch {
+                                        runCatching {
+                                            credentialManager.clearCredentialState(ClearCredentialStateRequest())
+                                        }
+                                    }
                                     onDisconnect()
                                 },
-                                enabled = !state.isBusy,
+                                enabled = !state.isBusy && !isAuthorizing,
                             ) {
                                 Text(stringResource(R.string.drive_disconnect_button))
+                            }
+                        }
+                    }
+
+                    if (localErrorMessage != null) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = localErrorMessage.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                )
                             }
                         }
                     }
@@ -233,14 +411,24 @@ fun DriveBackupSubScreen(
                     if (!state.isConnected) {
                         Button(
                             onClick = { requestDriveAuthorization(PendingDriveAction.CONNECT_ONLY) },
-                            enabled = !state.isBusy,
+                            enabled = !state.isBusy && !isAuthorizing,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
                                 .testTag("drive_connect_button"),
                             shape = RoundedCornerShape(14.dp),
                         ) {
-                            Text(stringResource(R.string.drive_connect_button))
+                            if (isAuthorizing && pendingAction == PendingDriveAction.CONNECT_ONLY) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                                Spacer(modifier = Modifier.size(8.dp))
+                                Text(stringResource(R.string.drive_auth_connecting))
+                            } else {
+                                Text(stringResource(R.string.drive_connect_button))
+                            }
                         }
                     }
                 }
@@ -282,14 +470,18 @@ fun DriveBackupSubScreen(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    if (state.isBusy) {
+                    if (state.isBusy || isAuthorizing) {
                         Text(
-                            text = state.statusMessage ?: stringResource(R.string.drive_status_preparing),
+                            text = if (isAuthorizing) {
+                                stringResource(R.string.drive_auth_connecting)
+                            } else {
+                                state.statusMessage ?: stringResource(R.string.drive_status_preparing)
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold,
                         )
-                        if (state.progressTotal > 0) {
+                        if (state.isBusy && state.progressTotal > 0) {
                             LinearProgressIndicator(
                                 progress = {
                                     (state.progressCurrent.toFloat() / state.progressTotal.toFloat()).coerceIn(0f, 1f)
@@ -309,14 +501,14 @@ fun DriveBackupSubScreen(
 
                     Button(
                         onClick = { requestDriveAuthorization(PendingDriveAction.BACKUP) },
-                        enabled = !state.isBusy,
+                        enabled = !state.isBusy && !isAuthorizing,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)
                             .testTag("drive_backup_now_button"),
                         shape = RoundedCornerShape(14.dp),
                     ) {
-                        androidx.compose.material3.Icon(
+                        Icon(
                             imageVector = Icons.Rounded.CloudUpload,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
@@ -327,14 +519,14 @@ fun DriveBackupSubScreen(
 
                     OutlinedButton(
                         onClick = { requestDriveAuthorization(PendingDriveAction.RESTORE) },
-                        enabled = !state.isBusy,
+                        enabled = !state.isBusy && !isAuthorizing,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)
                             .testTag("drive_restore_now_button"),
                         shape = RoundedCornerShape(14.dp),
                     ) {
-                        androidx.compose.material3.Icon(
+                        Icon(
                             imageVector = Icons.Rounded.CloudDownload,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),

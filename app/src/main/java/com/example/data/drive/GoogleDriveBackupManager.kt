@@ -100,6 +100,9 @@ class GoogleDriveBackupManager(
         }
 
         val realTracks = tracks.filter { !it.isDemo }
+        if (realTracks.isEmpty()) {
+            onProgress(0, 0, "Subiendo índice de respaldo a Google Drive…")
+        }
         val updatedSongsArray = JSONArray()
         var newlyUploaded = 0
         var totalOriginalBytes = 0L

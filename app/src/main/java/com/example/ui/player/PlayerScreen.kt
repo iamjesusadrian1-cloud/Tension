@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -60,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
@@ -83,8 +85,10 @@ fun PlayerScreen(
     playbackState: PlaybackUiState,
     isFavorite: Boolean,
     equalizerEnabled: Boolean = false,
+    powerSavingModeEnabled: Boolean = false,
     isExpanded: Boolean = true,
     currentTrackLyrics: TrackLyricsData = TrackLyricsData(),
+    knownLyricsUris: Set<String> = emptySet(),
     snackbarHostState: SnackbarHostState? = null,
     onCollapse: () -> Unit,
     onSwipeCollapseDrag: (deltaYPx: Float, containerHeightPx: Float) -> Unit = { _, _ -> },
@@ -94,25 +98,36 @@ fun PlayerScreen(
     onSeekTo: (Long) -> Unit,
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
-    onCycleRepeat: () -> Unit,
+    onSelectRepeatMode: (Int) -> Unit = {},
+    onShuffleQueue: () -> Unit = {},
+    onPlayQueueIndex: (Int) -> Unit = {},
+    onMoveQueueItem: (Int, Int) -> Unit = { _, _ -> },
+    onClearQueue: () -> Unit = {},
     onOpenEqualizer: () -> Unit,
-    onOpenAudioControls: () -> Unit,
+    onOpenMoreMenu: () -> Unit,
     onSaveLyrics: (String) -> Unit = {},
+    onSaveStructuredLyrics: (rawLyrics: String, plainLyrics: String, syncedLines: List<Pair<Long, String>>) -> Unit = { raw, _, _ ->
+        onSaveLyrics(raw)
+    },
+    onShowLyricsMessage: (String) -> Unit = {},
     onDeleteLyrics: () -> Unit = {},
     onImportLyricsError: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val lyricsExpansion = remember { Animatable(0f) }
+    val queueExpansion = remember { Animatable(0f) }
     val isLyricsOpen = lyricsExpansion.value > 0.2f
+    val isQueueOpen = queueExpansion.value > 0.2f
 
     LaunchedEffect(isExpanded) {
         if (!isExpanded) {
             lyricsExpansion.snapTo(0f)
+            queueExpansion.snapTo(0f)
         }
     }
 
-    BackHandler(enabled = isExpanded && !isLyricsOpen, onBack = onCollapse)
+    BackHandler(enabled = isExpanded && !isLyricsOpen && !isQueueOpen, onBack = onCollapse)
 
     val track = playbackState.currentTrack
     val totalDuration = playbackState.durationMs.coerceAtLeast(1L)
@@ -128,20 +143,28 @@ fun PlayerScreen(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        MaterialTheme.colorScheme.surfaceContainerHigh,
-                        MaterialTheme.colorScheme.background,
-                        MaterialTheme.colorScheme.background,
-                    ),
-                ),
+            .then(
+                if (powerSavingModeEnabled) {
+                    Modifier.background(Color.Black)
+                } else {
+                    Modifier.background(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.surfaceContainerHigh,
+                                MaterialTheme.colorScheme.background,
+                                MaterialTheme.colorScheme.background,
+                            ),
+                        ),
+                    )
+                },
             ),
         contentAlignment = Alignment.Center,
     ) {
         val density = LocalDensity.current
         val containerHeightPx = with(density) { maxHeight.toPx().coerceAtLeast(1f) }
-        val allowSwipeCollapse = !isDragging && lyricsExpansion.value <= 0.02f
+        val allowSwipeCollapse = !isDragging &&
+            lyricsExpansion.value <= 0.02f &&
+            queueExpansion.value <= 0.02f
 
         Box(
             modifier = Modifier
@@ -220,10 +243,28 @@ fun PlayerScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (powerSavingModeEnabled) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.BatteryChargingFull,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.power_saving_player_pill),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
                 }
 
                 IconButton(
-                    onClick = onOpenAudioControls,
+                    onClick = onOpenMoreMenu,
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("player_more_button"),
@@ -542,11 +583,67 @@ fun PlayerScreen(
                     }
                 }
 
-                IconButton(
-                    onClick = onCycleRepeat,
+                Box(
                     modifier = Modifier
                         .size(48.dp)
+                        .clip(CircleShape)
+                        .pointerInput(containerHeightPx) {
+                            val tracker = VelocityTracker()
+                            detectVerticalDragGestures(
+                                onDragStart = {
+                                    tracker.resetTracking()
+                                    coroutineScope.launch { lyricsExpansion.snapTo(0f) }
+                                },
+                                onVerticalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    tracker.addPosition(change.uptimeMillis, change.position)
+                                    coroutineScope.launch {
+                                        val next = (queueExpansion.value - dragAmount / containerHeightPx)
+                                            .coerceIn(0f, 1f)
+                                        queueExpansion.snapTo(next)
+                                    }
+                                },
+                                onDragEnd = {
+                                    val velocityY = tracker.calculateVelocity().y
+                                    val shouldOpen = velocityY < -700f ||
+                                        (velocityY <= 350f && queueExpansion.value > 0.22f)
+                                    coroutineScope.launch {
+                                        queueExpansion.animateTo(
+                                            targetValue = if (shouldOpen) 1f else 0f,
+                                            animationSpec = spring(
+                                                dampingRatio = 0.86f,
+                                                stiffness = Spring.StiffnessMediumLow,
+                                            ),
+                                        )
+                                    }
+                                },
+                                onDragCancel = {
+                                    coroutineScope.launch {
+                                        queueExpansion.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spring(
+                                                dampingRatio = 0.86f,
+                                                stiffness = Spring.StiffnessMediumLow,
+                                            ),
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                        .clickable {
+                            coroutineScope.launch {
+                                lyricsExpansion.snapTo(0f)
+                                queueExpansion.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = spring(
+                                        dampingRatio = 0.86f,
+                                        stiffness = Spring.StiffnessMediumLow,
+                                    ),
+                                )
+                            }
+                        }
                         .testTag("player_repeat_button"),
+                    contentAlignment = Alignment.Center,
                 ) {
                     val repeatIcon = if (playbackState.repeatMode == Player.REPEAT_MODE_ONE) {
                         Icons.Rounded.RepeatOne
@@ -576,6 +673,8 @@ fun PlayerScreen(
             onTogglePlayPause = onTogglePlayPause,
             onSeekTo = onSeekTo,
             onSaveLyrics = onSaveLyrics,
+            onSaveStructuredLyrics = onSaveStructuredLyrics,
+            onShowLyricsMessage = onShowLyricsMessage,
             onDeleteLyrics = onDeleteLyrics,
             onImportLyricsError = onImportLyricsError,
             onDragDelta = { deltaY, heightPx ->
@@ -610,14 +709,46 @@ fun PlayerScreen(
             },
         )
 
-        if (snackbarHostState != null) {
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 12.dp),
-            )
-        }
+        QueueOverlay(
+            expansionProgress = queueExpansion.value,
+            playbackState = playbackState,
+            knownLyricsUris = knownLyricsUris,
+            onTogglePlayPause = onTogglePlayPause,
+            onPlayQueueIndex = onPlayQueueIndex,
+            onMoveQueueItem = onMoveQueueItem,
+            onClearQueue = onClearQueue,
+            onSelectRepeatMode = onSelectRepeatMode,
+            onShuffleQueue = onShuffleQueue,
+            onDragDelta = { deltaY, heightPx ->
+                coroutineScope.launch {
+                    val next = (queueExpansion.value - deltaY / heightPx).coerceIn(0f, 1f)
+                    queueExpansion.snapTo(next)
+                }
+            },
+            onDragEnd = { velocityY, _ ->
+                val shouldDismiss = velocityY > 750f ||
+                    (velocityY >= -350f && queueExpansion.value < 0.72f)
+                coroutineScope.launch {
+                    queueExpansion.animateTo(
+                        targetValue = if (shouldDismiss) 0f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = 0.86f,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
+                    )
+                }
+            },
+            onDismiss = {
+                coroutineScope.launch {
+                    queueExpansion.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(
+                            dampingRatio = 0.88f,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
+                    )
+                }
+            },
+        )
     }
 }

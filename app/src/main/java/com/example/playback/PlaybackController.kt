@@ -29,6 +29,8 @@ import kotlinx.coroutines.launch
 
 data class PlaybackUiState(
     val currentTrack: AudioTrack? = null,
+    val queue: List<AudioTrack> = emptyList(),
+    val currentQueueIndex: Int = -1,
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
@@ -64,6 +66,7 @@ class PlaybackController(
     private var sleepTimerJob: Job? = null
     private var fadeJob: Job? = null
     private var activeQueue: List<AudioTrack> = emptyList()
+    private var isQueueShuffled: Boolean = false
     private var lastRecordedStartUri: String? = null
     private var slowedReverbEnabled: Boolean = false
     private var slowedSpeed: Float = 0.84f
@@ -152,31 +155,42 @@ class PlaybackController(
         }
     }
 
-    fun playTrack(track: AudioTrack, queue: List<AudioTrack>) {
+    fun playTrack(
+        track: AudioTrack,
+        queue: List<AudioTrack>,
+        markShuffled: Boolean = false,
+    ) {
         val resolvedQueue = if (queue.any { it.contentUri == track.contentUri }) queue else listOf(track)
         activeQueue = resolvedQueue
+        isQueueShuffled = markShuffled
+        exoPlayer.shuffleModeEnabled = false
         lastRecordedStartUri = track.contentUri
         crossfadeTriggerLockUri = null
         sleepWaitingForSongEnd = false
         onTrackStarted(track)
 
-        _playbackState.update {
-            it.copy(
-                currentTrack = track,
-                durationMs = track.durationMs.coerceAtLeast(0L),
-                positionMs = 0L,
-            )
-        }
-
         val items = resolvedQueue.map { it.toMediaItem() }
         val startIndex = resolvedQueue
             .indexOfFirst { it.contentUri == track.contentUri }
             .coerceAtLeast(0)
+
+        _playbackState.update {
+            it.copy(
+                currentTrack = track,
+                queue = resolvedQueue,
+                currentQueueIndex = startIndex,
+                durationMs = track.durationMs.coerceAtLeast(0L),
+                positionMs = 0L,
+                shuffleEnabled = markShuffled,
+            )
+        }
+
         exoPlayer.setMediaItems(items, startIndex, 0L)
         applyStoredParameters()
         exoPlayer.volume = targetBaseVolume()
         exoPlayer.prepare()
         exoPlayer.play()
+        syncFromPlayer()
     }
 
     fun togglePlayPause() {
@@ -226,15 +240,144 @@ class PlaybackController(
     }
 
     fun toggleShuffle() {
-        exoPlayer.shuffleModeEnabled = !exoPlayer.shuffleModeEnabled
-        syncFromPlayer()
+        if (isQueueShuffled) {
+            isQueueShuffled = false
+            exoPlayer.shuffleModeEnabled = false
+            syncFromPlayer()
+        } else if (!shuffleQueuePreservingCurrent()) {
+            exoPlayer.shuffleModeEnabled = !exoPlayer.shuffleModeEnabled
+            syncFromPlayer()
+        }
     }
 
     fun setShuffleEnabled(enabled: Boolean) {
-        if (exoPlayer.shuffleModeEnabled != enabled) {
-            exoPlayer.shuffleModeEnabled = enabled
+        if (enabled) {
+            isQueueShuffled = true
+        } else {
+            isQueueShuffled = false
+            exoPlayer.shuffleModeEnabled = false
+        }
+        syncFromPlayer()
+    }
+
+    fun shuffleQueuePreservingCurrent(): Boolean {
+        if (activeQueue.size <= 1) return false
+        val curIdx = exoPlayer.currentMediaItemIndex.takeIf { it in activeQueue.indices }
+            ?: activeQueue.indexOfFirst { it.contentUri == _playbackState.value.currentTrack?.contentUri }
+                .takeIf { it in activeQueue.indices }
+            ?: 0
+        val current = activeQueue[curIdx]
+        val remaining = activeQueue.filterIndexed { index, _ -> index != curIdx }.shuffled()
+
+        exoPlayer.shuffleModeEnabled = false
+        if (curIdx + 1 < exoPlayer.mediaItemCount) {
+            exoPlayer.removeMediaItems(curIdx + 1, exoPlayer.mediaItemCount)
+        }
+        if (curIdx > 0) {
+            exoPlayer.removeMediaItems(0, curIdx)
+        }
+        exoPlayer.addMediaItems(remaining.map { it.toMediaItem() })
+        activeQueue = listOf(current) + remaining
+        isQueueShuffled = true
+        syncFromPlayer()
+        return true
+    }
+
+    fun playQueueIndex(index: Int) {
+        if (index !in activeQueue.indices) return
+        exoPlayer.seekTo(index, 0L)
+        if (exoPlayer.playbackState == Player.STATE_IDLE) {
+            exoPlayer.prepare()
+        }
+        exoPlayer.volume = targetBaseVolume()
+        exoPlayer.play()
+        syncFromPlayer()
+    }
+
+    fun reloadCurrentTrackIfMatches(contentUri: String) {
+        val curIdx = exoPlayer.currentMediaItemIndex
+        val current = activeQueue.getOrNull(curIdx) ?: _playbackState.value.currentTrack ?: return
+        if (current.contentUri != contentUri) return
+        val savedPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        val wasPlaying = exoPlayer.isPlaying
+        if (activeQueue.isNotEmpty() && curIdx in activeQueue.indices) {
+            exoPlayer.setMediaItems(activeQueue.map { it.toMediaItem() }, curIdx, savedPos)
+            applyStoredParameters()
+            exoPlayer.prepare()
+            if (wasPlaying) exoPlayer.play() else exoPlayer.pause()
             syncFromPlayer()
         }
+    }
+
+    fun updateTrackMetadata(contentUri: String, newTitle: String, newArtist: String?) {
+        val cleanedTitle = newTitle.trim()
+        if (cleanedTitle.isEmpty()) return
+        val cleanedArtist = newArtist?.trim()?.takeIf { it.isNotEmpty() }
+
+        activeQueue = activeQueue.map { item ->
+            if (item.contentUri == contentUri) {
+                item.copy(
+                    title = cleanedTitle,
+                    artist = cleanedArtist ?: item.artist,
+                )
+            } else {
+                item
+            }
+        }
+        _playbackState.update { state ->
+            val updatedCurrent = state.currentTrack?.let { current ->
+                if (current.contentUri == contentUri) {
+                    current.copy(
+                        title = cleanedTitle,
+                        artist = cleanedArtist ?: current.artist,
+                    )
+                } else {
+                    current
+                }
+            }
+            state.copy(
+                currentTrack = updatedCurrent,
+                queue = activeQueue,
+            )
+        }
+        _playbackState.value.currentTrack?.let { current ->
+            onPlaybackVisualChanged(current, exoPlayer.isPlaying)
+        }
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        if (fromIndex !in activeQueue.indices || toIndex !in activeQueue.indices || fromIndex == toIndex) {
+            return
+        }
+        val mutable = activeQueue.toMutableList()
+        val moved = mutable.removeAt(fromIndex)
+        mutable.add(toIndex, moved)
+        activeQueue = mutable
+        if (fromIndex < exoPlayer.mediaItemCount && toIndex < exoPlayer.mediaItemCount) {
+            exoPlayer.moveMediaItem(fromIndex, toIndex)
+        }
+        syncFromPlayer()
+    }
+
+    fun clearQueueExceptCurrent(): Boolean {
+        if (activeQueue.size <= 1) return false
+        val curIdx = exoPlayer.currentMediaItemIndex.takeIf { it in activeQueue.indices } ?: 0
+        val current = activeQueue[curIdx]
+        if (curIdx + 1 < exoPlayer.mediaItemCount) {
+            exoPlayer.removeMediaItems(curIdx + 1, exoPlayer.mediaItemCount)
+        }
+        if (curIdx > 0) {
+            exoPlayer.removeMediaItems(0, curIdx)
+        }
+        activeQueue = listOf(current)
+        isQueueShuffled = false
+        syncFromPlayer()
+        return true
+    }
+
+    fun setRepeatMode(mode: Int) {
+        exoPlayer.repeatMode = mode
+        syncFromPlayer()
     }
 
     fun cycleRepeatMode() {
@@ -386,7 +529,15 @@ class PlaybackController(
 
     private fun syncFromPlayer() {
         val currentId = exoPlayer.currentMediaItem?.mediaId
-        val matchedTrack = activeQueue.firstOrNull { it.contentUri == currentId }
+        val playerIdx = exoPlayer.currentMediaItemIndex
+        val matchedIndex = when {
+            playerIdx in activeQueue.indices &&
+                (currentId == null || activeQueue[playerIdx].contentUri == currentId) -> playerIdx
+            currentId != null -> activeQueue.indexOfFirst { it.contentUri == currentId }
+            else -> -1
+        }
+        val matchedTrack = activeQueue.getOrNull(matchedIndex)
+            ?: activeQueue.firstOrNull { it.contentUri == currentId }
             ?: exoPlayer.currentMediaItem?.toFallbackTrack()
             ?: _playbackState.value.currentTrack
         val duration = exoPlayer.duration.takeIf { it > 0L }
@@ -396,10 +547,12 @@ class PlaybackController(
         _playbackState.update { state ->
             state.copy(
                 currentTrack = matchedTrack,
+                queue = activeQueue,
+                currentQueueIndex = matchedIndex,
                 isPlaying = exoPlayer.isPlaying,
                 positionMs = exoPlayer.currentPosition.coerceAtLeast(0L),
                 durationMs = duration,
-                shuffleEnabled = exoPlayer.shuffleModeEnabled,
+                shuffleEnabled = isQueueShuffled || exoPlayer.shuffleModeEnabled,
                 repeatMode = exoPlayer.repeatMode,
                 hasNext = exoPlayer.hasNextMediaItem(),
                 hasPrevious = exoPlayer.hasPreviousMediaItem() || exoPlayer.currentPosition > 0L,
@@ -449,7 +602,7 @@ class PlaybackController(
                         }
                     }
 
-                    accumulatedMs += 250L
+                    accumulatedMs += 100L
                     if (accumulatedMs >= 1000L) {
                         val track = _playbackState.value.currentTrack
                         if (track != null) {
@@ -458,25 +611,49 @@ class PlaybackController(
                         accumulatedMs = 0L
                     }
                 }
-                delay(250L)
+                delay(100L)
             }
         }
     }
 
     fun clearTrackIfPlaying(contentUri: String) {
         val current = _playbackState.value.currentTrack ?: return
-        if (current.contentUri != contentUri) return
+        val idxInQueue = activeQueue.indexOfFirst { it.contentUri == contentUri }
+        if (current.contentUri != contentUri) {
+            if (idxInQueue in activeQueue.indices) {
+                val mutable = activeQueue.toMutableList()
+                mutable.removeAt(idxInQueue)
+                activeQueue = mutable
+                if (idxInQueue < exoPlayer.mediaItemCount) {
+                    exoPlayer.removeMediaItem(idxInQueue)
+                }
+                syncFromPlayer()
+            }
+            return
+        }
         if (exoPlayer.hasNextMediaItem()) {
             exoPlayer.seekToNextMediaItem()
+            if (idxInQueue in activeQueue.indices) {
+                val mutable = activeQueue.toMutableList()
+                mutable.removeAt(idxInQueue)
+                activeQueue = mutable
+                if (idxInQueue < exoPlayer.mediaItemCount) {
+                    exoPlayer.removeMediaItem(idxInQueue)
+                }
+                syncFromPlayer()
+            }
         } else {
             progressJob?.cancel()
             exoPlayer.stop()
             exoPlayer.clearMediaItems()
             activeQueue = emptyList()
+            isQueueShuffled = false
             lastRecordedStartUri = null
             _playbackState.update {
                 it.copy(
                     currentTrack = null,
+                    queue = emptyList(),
+                    currentQueueIndex = -1,
                     isPlaying = false,
                     positionMs = 0L,
                     durationMs = 0L,
@@ -495,10 +672,13 @@ class PlaybackController(
             exoPlayer.stop()
             exoPlayer.clearMediaItems()
             activeQueue = emptyList()
+            isQueueShuffled = false
             lastRecordedStartUri = null
             _playbackState.update {
                 it.copy(
                     currentTrack = null,
+                    queue = emptyList(),
+                    currentQueueIndex = -1,
                     isPlaying = false,
                     positionMs = 0L,
                     durationMs = 0L,

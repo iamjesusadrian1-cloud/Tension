@@ -322,6 +322,7 @@ class AudioLibraryRepository(private val context: Context) {
                 album = track.album,
                 playCount = (existing?.playCount ?: 0) + 1,
                 listenedMs = existing?.listenedMs ?: 0L,
+                lastPlayedAtMs = System.currentTimeMillis(),
             ),
         )
     }
@@ -337,6 +338,8 @@ class AudioLibraryRepository(private val context: Context) {
                 album = track.album,
                 playCount = existing?.playCount ?: 1,
                 listenedMs = (existing?.listenedMs ?: 0L) + deltaMs,
+                lastPlayedAtMs = existing?.lastPlayedAtMs?.takeIf { it > 0L }
+                    ?: System.currentTimeMillis(),
             ),
         )
     }
@@ -418,6 +421,7 @@ class AudioLibraryRepository(private val context: Context) {
     }
 
     suspend fun saveTrackLyrics(contentUri: String, rawLyrics: String) {
+        extractedLyricsCache[contentUri] = rawLyrics
         trackLyricsDao.upsertLyrics(
             TrackLyricsEntity(
                 contentUri = contentUri,
@@ -427,7 +431,25 @@ class AudioLibraryRepository(private val context: Context) {
         )
     }
 
+    suspend fun saveAndEmbedTrackLyrics(
+        track: AudioTrack,
+        rawLyrics: String,
+        plainLyrics: String,
+        syncedLines: List<Pair<Long, String>>,
+    ): com.example.data.lyrics.AudioLyricsWriteResult {
+        saveTrackLyrics(track.contentUri, rawLyrics)
+        return com.example.data.lyrics.AudioTagLyricsWriter.writeLyricsToAudioFile(
+            context = context,
+            track = track,
+            plainLyrics = plainLyrics,
+            syncedLines = syncedLines,
+            rawLrcText = rawLyrics,
+        )
+    }
+
     suspend fun deleteTrackLyrics(contentUri: String) {
+        extractedLyricsCache[contentUri] = ""
+        discoveredLyricsUris.value = discoveredLyricsUris.value - contentUri
         trackLyricsDao.upsertLyrics(
             TrackLyricsEntity(
                 contentUri = contentUri,

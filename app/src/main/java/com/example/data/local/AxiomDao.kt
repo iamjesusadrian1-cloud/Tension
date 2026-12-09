@@ -77,7 +77,7 @@ interface TrackStatsDao {
 
 @Dao
 interface FavoriteTrackDao {
-    @Query("SELECT contentUri FROM favorite_tracks")
+    @Query("SELECT contentUri FROM favorite_tracks ORDER BY addedAt DESC")
     fun observeFavoriteUris(): Flow<List<String>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -30,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -55,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import com.example.model.AudioTrack
 import java.text.Normalizer
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val ALPHABET_INDEX_CHARS: List<Char> = ('A'..'Z').toList() + '#'
@@ -93,20 +96,41 @@ fun SongFastScroller(
 ) {
     if (tracks.isEmpty()) return
 
-    if (isAlphabetical) {
-        AlphabetFastScroller(
-            tracks = tracks,
-            listState = listState,
-            headerItemCount = headerItemCount,
-            modifier = modifier,
-        )
-    } else {
-        ThumbSliderFastScroller(
-            tracksCount = tracks.size,
-            listState = listState,
-            headerItemCount = headerItemCount,
-            modifier = modifier,
-        )
+    var isScrollerDragging by remember { mutableStateOf(false) }
+    var isScrollerVisible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(listState.isScrollInProgress, isScrollerDragging) {
+        if (listState.isScrollInProgress || isScrollerDragging) {
+            isScrollerVisible = true
+        } else if (isScrollerVisible) {
+            delay(1600L)
+            isScrollerVisible = false
+        }
+    }
+
+    AnimatedVisibility(
+        visible = isScrollerVisible,
+        enter = fadeIn(animationSpec = tween(160)),
+        exit = fadeOut(animationSpec = tween(320)),
+        modifier = modifier,
+    ) {
+        if (isAlphabetical) {
+            AlphabetFastScroller(
+                tracks = tracks,
+                listState = listState,
+                headerItemCount = headerItemCount,
+                isDragging = isScrollerDragging,
+                onDraggingChange = { isScrollerDragging = it },
+            )
+        } else {
+            ThumbSliderFastScroller(
+                tracksCount = tracks.size,
+                listState = listState,
+                headerItemCount = headerItemCount,
+                isDragging = isScrollerDragging,
+                onDraggingChange = { isScrollerDragging = it },
+            )
+        }
     }
 }
 
@@ -115,6 +139,8 @@ private fun AlphabetFastScroller(
     tracks: List<AudioTrack>,
     listState: LazyListState,
     headerItemCount: Int,
+    isDragging: Boolean,
+    onDraggingChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -139,7 +165,6 @@ private fun AlphabetFastScroller(
         }
     }
 
-    var isDragging by remember { mutableStateOf(false) }
     var draggedLetter by remember { mutableStateOf<Char?>(null) }
 
     val activeLetter = draggedLetter ?: currentVisibleLetter
@@ -220,13 +245,13 @@ private fun AlphabetFastScroller(
 
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
-                            isDragging = true
+                            onDraggingChange(true)
                             handleTouchY(down.position.y)
                             drag(down.id) { change ->
                                 change.consume()
                                 handleTouchY(change.position.y)
                             }
-                            isDragging = false
+                            onDraggingChange(false)
                             draggedLetter = null
                         }
                     },
@@ -285,12 +310,13 @@ private fun ThumbSliderFastScroller(
     tracksCount: Int,
     listState: LazyListState,
     headerItemCount: Int,
+    isDragging: Boolean,
+    onDraggingChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
 
-    var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
 
     val scrollFraction by remember(tracksCount, listState, headerItemCount) {
@@ -349,13 +375,13 @@ private fun ThumbSliderFastScroller(
 
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        isDragging = true
+                        onDraggingChange(true)
                         handleTouchY(down.position.y)
                         drag(down.id) { change ->
                             change.consume()
                             handleTouchY(change.position.y)
                         }
-                        isDragging = false
+                        onDraggingChange(false)
                     }
                 },
             contentAlignment = Alignment.TopEnd,

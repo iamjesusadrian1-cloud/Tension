@@ -87,6 +87,10 @@ fun SyncedLyricsOverlay(
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSaveLyrics: (String) -> Unit,
+    onSaveStructuredLyrics: (rawLyrics: String, plainLyrics: String, syncedLines: List<Pair<Long, String>>) -> Unit = { raw, _, _ ->
+        onSaveLyrics(raw)
+    },
+    onShowLyricsMessage: (String) -> Unit = {},
     onDeleteLyrics: () -> Unit,
     onImportLyricsError: () -> Unit,
     onDragDelta: (deltaYPx: Float, containerHeightPx: Float) -> Unit,
@@ -512,59 +516,17 @@ fun SyncedLyricsOverlay(
     }
 
     if (showEditDialog) {
-        EditLyricsDialog(
-            initialText = lyricsData.rawText,
+        LyricsEditorDialog(
+            playbackState = playbackState,
+            lyricsData = lyricsData,
+            onTogglePlayPause = onTogglePlayPause,
+            onSeekTo = onSeekTo,
+            onNotify = onShowLyricsMessage,
             onDismiss = { showEditDialog = false },
-            onSave = { newText ->
-                onSaveLyrics(newText)
+            onSave = { rawLyrics, plainLyrics, syncedLines ->
                 showEditDialog = false
+                onSaveStructuredLyrics(rawLyrics, plainLyrics, syncedLines)
             },
         )
     }
-}
-
-@Composable
-private fun EditLyricsDialog(
-    initialText: String,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit,
-) {
-    var draft by remember(initialText) { mutableStateOf(initialText) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        title = {
-            Text(
-                text = stringResource(R.string.lyrics_edit_title),
-                style = MaterialTheme.typography.titleLarge,
-            )
-        },
-        text = {
-            OutlinedTextField(
-                value = draft,
-                onValueChange = { draft = it },
-                placeholder = { Text(stringResource(R.string.lyrics_edit_hint)) },
-                minLines = 6,
-                maxLines = 12,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("lyrics_edit_input"),
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSave(draft) },
-                enabled = draft.isNotBlank(),
-            ) {
-                Text(stringResource(R.string.lyrics_save))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        },
-    )
 }

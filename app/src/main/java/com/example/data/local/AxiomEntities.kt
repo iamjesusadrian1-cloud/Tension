@@ -84,6 +84,7 @@ data class TrackStatsEntity(
     val album: String,
     val playCount: Int = 0,
     val listenedMs: Long = 0L,
+    val lastPlayedAtMs: Long = 0L,
 )
 
 @Entity(tableName = "favorite_tracks")

@@ -290,4 +290,80 @@
     <string name="drive_restore_success">Restauradas %1$d canción(es) y %2$d playlist(s).</string>
     <string name="drive_restore_error">No se pudo cargar el respaldo desde Google Drive.</string>
     <string name="drive_auth_error">Inicia sesión con una cuenta de Google en el dispositivo para usar Google Drive.</string>
+    <string name="drive_auth_cancelled">Autorización cancelada. Selecciona una cuenta de Google para continuar.</string>
+    <string name="drive_auth_connecting">Conectando con tu cuenta de Google…</string>
+    <string name="drive_auth_failed_code">No se pudo autorizar Google Drive (código %1$d). Revisa tu conexión e inténtalo de nuevo.</string>
+
+    <!-- Queue ("Fila") Overlay -->
+    <string name="queue_title">Fila</string>
+    <string name="cd_queue_locate">Ir a la canción actual</string>
+    <string name="cd_queue_clear">Limpiar cola siguiente</string>
+    <string name="cd_queue_reorder">Mantener o deslizar para reordenar</string>
+    <string name="cd_repeat_one">Repetir esta canción</string>
+    <string name="cd_repeat_all">Repetir toda la fila</string>
+    <string name="cd_shuffle_queue">Crear fila aleatoria</string>
+    <string name="queue_empty">No hay canciones en la fila.</string>
+    <string name="msg_queue_shuffled">Fila de reproducción aleatoria creada.</string>
+    <string name="msg_queue_cleared">Cola siguiente limpiada.</string>
+
+    <!-- Lyrics Editor ("Sencillo" & "Sincronizado" + MP3 Tag Embedding) -->
+    <string name="lyrics_mode_simple">Sencillo</string>
+    <string name="lyrics_mode_synced">Sincronizado</string>
+    <string name="lyrics_editor_added_label">Letras de canción agregadas</string>
+    <string name="lyrics_editor_hint">Escribe o pega la letra de la canción…</string>
+    <string name="lyrics_editor_search_btn">Buscar</string>
+    <string name="cd_lyrics_paste">Pegar desde el portapapeles</string>
+    <string name="cd_lyrics_clear_text">Limpiar texto</string>
+    <string name="cd_lyrics_close_editor">Cerrar editor de letras</string>
+    <string name="cd_lyrics_save_editor">Guardar letra en el archivo</string>
+    <string name="cd_lyrics_stamp_time">Asignar tiempo actual a esta línea</string>
+    <string name="cd_lyrics_play_line">Reproducir desde este tiempo</string>
+    <string name="cd_lyrics_rewind">Retroceder 3 segundos</string>
+    <string name="cd_lyrics_forward">Avanzar 3 segundos</string>
+    <string name="lyrics_line_dialog_time_default">Hora</string>
+    <string name="lyrics_line_dialog_text_label">Texto</string>
+    <string name="lyrics_line_dialog_delete">ELIMINAR</string>
+    <string name="lyrics_line_dialog_cancel">CANCELAR</string>
+    <string name="lyrics_line_dialog_ok">OK</string>
+    <string name="cd_lyrics_time_minus">Restar 0.1 segundos</string>
+    <string name="cd_lyrics_time_plus">Sumar 0.1 segundos</string>
+    <string name="cd_lyrics_time_clear">Quitar marca de tiempo</string>
+    <string name="lyrics_editor_empty_synced">Agrega texto en el modo Sencillo para sincronizar cada línea aquí.</string>
+    <string name="msg_lyrics_embedded_mp3">Letra guardada dentro del archivo MP3.</string>
+    <string name="msg_lyrics_saved_app">Letra guardada en la biblioteca.</string>
+    <string name="msg_lyrics_pasted">Letra pegada del portapapeles.</string>
+    <string name="msg_clipboard_empty">El portapapeles está vacío.</string>
+    <string name="msg_no_browser_found">No se encontró una app para buscar letras.</string>
+
+    <!-- Smart Albums & Play Counts -->
+    <string name="smart_album_favorites">Canciones favoritas</string>
+    <string name="smart_album_recent">Recientemente escuchadas</string>
+    <string name="smart_album_most_played">Más reproducidas</string>
+    <string name="smart_album_empty">Sin canciones aún</string>
+    <string name="albums_device_section_title">Álbumes del dispositivo</string>
+    <string name="play_count_singular">1 vez</string>
+    <string name="play_count_plural">%1$d veces</string>
+
+    <!-- Player More Options Bottom Sheet -->
+    <string name="player_menu_add_to_playlist">Agregar a la lista de reproducción</string>
+    <string name="player_menu_share">Compartir</string>
+    <string name="player_menu_speed">Velocidad</string>
+    <string name="player_menu_ringtone">Establecer como tono de llamada</string>
+    <string name="player_menu_sleep_timer">Temporizador para dormir</string>
+    <string name="player_menu_power_saving">Modo de ahorro de energía</string>
+    <string name="player_menu_hide">Ocultar</string>
+    <string name="player_menu_delete">Borrar</string>
+    <string name="cd_edit_track_info">Editar título y artista</string>
+    <string name="cd_collapse_menu">Cerrar menú</string>
+    <string name="power_saving_on_badge">Activado</string>
+    <string name="power_saving_player_pill">Ahorro de energía</string>
+    <string name="msg_power_saving_on">Modo de ahorro de energía activado.</string>
+    <string name="msg_power_saving_off">Modo de ahorro de energía desactivado.</string>
+    <string name="msg_share_chooser_title">Compartir canción</string>
+    <string name="msg_share_error">No se pudo compartir este archivo de audio.</string>
+    <string name="msg_ringtone_success">\"%1$s\" establecida como tono de llamada.</string>
+    <string name="msg_ringtone_error">No se pudo establecer como tono de llamada.</string>
+    <string name="ringtone_permission_title">Permiso para tono de llamada</string>
+    <string name="ringtone_permission_body">Para cambiar tu tono de llamada, habilita \"Modificar configuración del sistema\" para Axiom Player y vuelve atrás.</string>
+    <string name="ringtone_permission_action">Abrir ajustes</string>
 </resources>
