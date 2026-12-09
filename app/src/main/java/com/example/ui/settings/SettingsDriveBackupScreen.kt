@@ -245,9 +245,15 @@ fun DriveBackupSubScreen(
         // Play Services sets the app's default account cleanly before Drive scope authorization.
         if (!state.isConnected) {
             coroutineScope.launch {
+                @Suppress("DiscouragedApi")
                 val webClientId = runCatching {
-                    context.getString(R.string.default_web_client_id)
-                }.getOrNull().orEmpty()
+                    val resId = context.resources.getIdentifier(
+                        "default_web_client_id",
+                        "string",
+                        context.packageName,
+                    )
+                    if (resId != 0) context.getString(resId) else ""
+                }.getOrDefault("")
 
                 if (webClientId.isNotBlank()) {
                     val signInOption = GetSignInWithGoogleOption.Builder(webClientId).build()
