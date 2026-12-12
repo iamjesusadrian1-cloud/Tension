@@ -48,6 +48,7 @@ import com.example.ui.components.TrackInfoDialog
 import com.example.ui.components.TrackLongPressMenuSheet
 import com.example.ui.home.ArtistDetailScreen
 import com.example.ui.home.AxiomDestination
+import com.example.ui.home.DeveloperMenuScreen
 import com.example.ui.home.HomeScreen
 import com.example.ui.home.HomeViewModel
 import com.example.ui.home.SearchScreen
@@ -160,7 +161,8 @@ class MainActivity : ComponentActivity() {
             val underlyingDestination = when (uiState.currentDestination) {
                 AxiomDestination.PLAYER,
                 AxiomDestination.EQUALIZER,
-                AxiomDestination.SETTINGS -> uiState.playerReturnDestination
+                AxiomDestination.SETTINGS,
+                AxiomDestination.DEVELOPER_MENU -> uiState.playerReturnDestination
                 else -> uiState.currentDestination
             }
 
@@ -190,6 +192,9 @@ class MainActivity : ComponentActivity() {
                                         if (uiState.playback.currentTrack != null) {
                                             homeViewModel.navigateTo(AxiomDestination.PLAYER)
                                         }
+                                    },
+                                    onOpenDeveloperMenu = {
+                                        homeViewModel.navigateTo(AxiomDestination.DEVELOPER_MENU)
                                     },
                                     onTrackLongClick = { track ->
                                         longPressedTrack = track
@@ -221,6 +226,7 @@ class MainActivity : ComponentActivity() {
                                 if (selectedArtist != null) {
                                     ArtistDetailScreen(
                                         artist = selectedArtist,
+                                        artistMedia = uiState.selectedArtistMedia,
                                         playbackState = uiState.playback,
                                         knownLyricsUris = uiState.knownLyricsUris,
                                         onBack = homeViewModel::closeArtistDetail,
@@ -231,6 +237,70 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onTrackLongClick = { track ->
                                             longPressedTrack = track
+                                        },
+                                        onPickCustomBanner = { uri ->
+                                            homeViewModel.setCustomArtistBanner(selectedArtist.name, uri) { saved ->
+                                                coroutineScope.launch {
+                                                    val msg = if (saved) {
+                                                        context.getString(R.string.msg_artist_banner_saved, selectedArtist.name)
+                                                    } else {
+                                                        context.getString(R.string.msg_artist_banner_error)
+                                                    }
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    snackbarHostState.showSnackbar(msg)
+                                                }
+                                            }
+                                        },
+                                        onRefreshOnlineMedia = {
+                                            homeViewModel.refreshArtistMedia(selectedArtist.name) { found ->
+                                                coroutineScope.launch {
+                                                    val msg = if (found) {
+                                                        context.getString(R.string.msg_artist_media_updated)
+                                                    } else {
+                                                        context.getString(R.string.msg_artist_media_not_found)
+                                                    }
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    snackbarHostState.showSnackbar(msg)
+                                                }
+                                            }
+                                        },
+                                        onSearchBannerAs = { hint ->
+                                            homeViewModel.searchArtistBannerWithHint(selectedArtist.name, hint) { found ->
+                                                coroutineScope.launch {
+                                                    val msg = if (found) {
+                                                        context.getString(R.string.msg_artist_banner_search_as_updated)
+                                                    } else {
+                                                        context.getString(R.string.msg_artist_media_not_found)
+                                                    }
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    snackbarHostState.showSnackbar(msg)
+                                                }
+                                            }
+                                        },
+                                        onRestoreAutoBanner = {
+                                            homeViewModel.restoreAutoArtistBanner(selectedArtist.name) { restored ->
+                                                coroutineScope.launch {
+                                                    val msg = if (restored) {
+                                                        context.getString(R.string.msg_artist_banner_restored)
+                                                    } else {
+                                                        context.getString(R.string.msg_artist_media_not_found)
+                                                    }
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    snackbarHostState.showSnackbar(msg)
+                                                }
+                                            }
+                                        },
+                                        onDeleteBanner = {
+                                            homeViewModel.deleteArtistBanner(selectedArtist.name) { deleted ->
+                                                if (deleted) {
+                                                    coroutineScope.launch {
+                                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                                        snackbarHostState.showSnackbar(
+                                                            context.getString(R.string.msg_artist_banner_deleted),
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         },
                                     )
                                 } else {
@@ -468,6 +538,26 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    AnimatedVisibility(
+                        visible = uiState.currentDestination == AxiomDestination.DEVELOPER_MENU,
+                        enter = fadeIn(tween(200)),
+                        exit = fadeOut(tween(180)),
+                    ) {
+                        DeveloperMenuScreen(
+                            demoModeEnabled = uiState.demoModeEnabled,
+                            customHeaderName = uiState.customAppHeaderName,
+                            totalTracksCount = uiState.allTracks.size,
+                            totalArtistsCount = uiState.artists.size,
+                            totalPlaylistsCount = uiState.playlists.size,
+                            totalAlbumsCount = uiState.albums.size,
+                            onToggleDemoMode = homeViewModel::setDemoModeEnabled,
+                            onSaveHeaderName = homeViewModel::setCustomAppHeaderName,
+                            onRescanLibrary = homeViewModel::refreshLibrary,
+                            onClearArtistCache = homeViewModel::clearArtistMediaCache,
+                            onBack = { homeViewModel.navigateTo(AxiomDestination.HOME) },
+                        )
+                    }
+
                     if (showPlayerMoreMenu && currentTrack != null) {
                         PlayerMoreMenuSheet(
                             track = currentTrack,
@@ -585,8 +675,6 @@ class MainActivity : ComponentActivity() {
                             playbackSpeed = uiState.playback.playbackSpeed,
                             pitchSemitones = uiState.playback.pitchSemitones,
                             showTrackActions = sheet.showTrackActions,
-                            shuffleEnabled = uiState.playback.shuffleEnabled,
-                            onToggleShuffle = homeViewModel::toggleShuffle,
                             onSpeedChange = homeViewModel::updatePlaybackSpeed,
                             onPitchChange = homeViewModel::updatePitchSemitones,
                             onResetAudio = homeViewModel::resetAudioParameters,

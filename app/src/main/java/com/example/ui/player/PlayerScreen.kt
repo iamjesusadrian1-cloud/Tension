@@ -1,9 +1,18 @@
 package com.example.ui.player
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -54,6 +63,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -64,10 +74,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -129,10 +141,66 @@ fun PlayerScreen(
 
     BackHandler(enabled = isExpanded && !isLyricsOpen && !isQueueOpen, onBack = onCollapse)
 
+    val context = LocalContext.current
     val track = playbackState.currentTrack
     val totalDuration = playbackState.durationMs.coerceAtLeast(1L)
     var isDragging by remember { mutableStateOf(false) }
     var dragProgress by remember { mutableFloatStateOf(0f) }
+
+    val fallbackPalette = buildFallbackGradientPalette(
+        primary = MaterialTheme.colorScheme.primary,
+        secondary = MaterialTheme.colorScheme.secondary,
+        surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh,
+    )
+    val coverPalette by produceState(
+        initialValue = fallbackPalette,
+        key1 = track?.albumArtUri,
+        key2 = track?.contentUri,
+        key3 = powerSavingModeEnabled,
+    ) {
+        value = if (powerSavingModeEnabled) {
+            fallbackPalette
+        } else {
+            extractCoverGradientColors(
+                context = context,
+                albumArtUri = track?.albumArtUri,
+                contentUri = track?.contentUri,
+                fallback = fallbackPalette,
+            )
+        }
+    }
+
+    val gradTop by animateColorAsState(
+        targetValue = coverPalette.primary,
+        animationSpec = tween(durationMillis = 550),
+        label = "player_grad_top",
+    )
+    val gradMid by animateColorAsState(
+        targetValue = coverPalette.secondary,
+        animationSpec = tween(durationMillis = 550),
+        label = "player_grad_mid",
+    )
+    val gradBot by animateColorAsState(
+        targetValue = coverPalette.tertiary,
+        animationSpec = tween(durationMillis = 550),
+        label = "player_grad_bot",
+    )
+
+    val fgPrimary = if (powerSavingModeEnabled) MaterialTheme.colorScheme.onBackground else Color.White
+    val fgSecondary = if (powerSavingModeEnabled) MaterialTheme.colorScheme.onSurfaceVariant else Color.White.copy(alpha = 0.78f)
+    val playCircleBg = if (powerSavingModeEnabled) MaterialTheme.colorScheme.onBackground else Color.White
+    val playIconTint = if (powerSavingModeEnabled) MaterialTheme.colorScheme.background else gradBot
+    val lyricsPillBg = if (powerSavingModeEnabled) {
+        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f)
+    } else {
+        Color.White.copy(alpha = 0.16f)
+    }
+    val lyricsPillBorder = if (powerSavingModeEnabled) {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+    } else {
+        Color.White.copy(alpha = 0.28f)
+    }
+    val lyricsPillContent = if (powerSavingModeEnabled) MaterialTheme.colorScheme.onSurfaceVariant else Color.White
 
     val sliderPosition = if (isDragging) {
         dragProgress
@@ -147,15 +215,30 @@ fun PlayerScreen(
                 if (powerSavingModeEnabled) {
                     Modifier.background(Color.Black)
                 } else {
-                    Modifier.background(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.surfaceContainerHigh,
-                                MaterialTheme.colorScheme.background,
-                                MaterialTheme.colorScheme.background,
+                    Modifier
+                        .background(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(gradTop, gradMid, gradBot),
                             ),
-                        ),
-                    )
+                        )
+                        .background(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    gradMid.copy(alpha = 0.36f),
+                                    Color.Transparent,
+                                    gradTop.copy(alpha = 0.26f),
+                                ),
+                            ),
+                        )
+                        .background(
+                            brush = Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.00f to Color.Black.copy(alpha = 0.08f),
+                                    0.60f to Color.Black.copy(alpha = 0.15f),
+                                    1.00f to Color.Black.copy(alpha = 0.28f),
+                                ),
+                            ),
+                        )
                 },
             ),
         contentAlignment = Alignment.Center,
@@ -213,7 +296,7 @@ fun PlayerScreen(
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
                         contentDescription = stringResource(R.string.cd_collapse_player),
-                        tint = MaterialTheme.colorScheme.onBackground,
+                        tint = fgPrimary,
                         modifier = Modifier.size(32.dp),
                     )
                 }
@@ -227,7 +310,7 @@ fun PlayerScreen(
                     Text(
                         text = stringResource(R.string.player_now_playing),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onBackground,
+                        color = fgPrimary,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.sp,
                     )
@@ -239,7 +322,7 @@ fun PlayerScreen(
                     Text(
                         text = headerSubtitle,
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = fgSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -272,7 +355,7 @@ fun PlayerScreen(
                     Icon(
                         imageVector = Icons.Rounded.MoreVert,
                         contentDescription = stringResource(R.string.cd_more_options),
-                        tint = MaterialTheme.colorScheme.onBackground,
+                        tint = fgPrimary,
                     )
                 }
             }
@@ -324,7 +407,7 @@ fun PlayerScreen(
                         text = track?.title ?: "",
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onBackground,
+                        color = fgPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -332,7 +415,7 @@ fun PlayerScreen(
                         text = track?.artist ?: "",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = fgSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -357,7 +440,7 @@ fun PlayerScreen(
                         tint = if (isFavorite) {
                             MaterialTheme.colorScheme.primary
                         } else {
-                            MaterialTheme.colorScheme.onBackground
+                            fgPrimary
                         },
                         modifier = Modifier.size(28.dp),
                     )
@@ -385,9 +468,9 @@ fun PlayerScreen(
                         .fillMaxWidth()
                         .testTag("player_seek_slider"),
                     colors = SliderDefaults.colors(
-                        thumbColor = MaterialTheme.colorScheme.onBackground,
-                        activeTrackColor = MaterialTheme.colorScheme.onBackground,
-                        inactiveTrackColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.25f),
+                        thumbColor = fgPrimary,
+                        activeTrackColor = fgPrimary,
+                        inactiveTrackColor = fgPrimary.copy(alpha = 0.26f),
                     ),
                 )
 
@@ -399,13 +482,13 @@ fun PlayerScreen(
                         text = formatDuration(sliderPosition.toLong()),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground,
+                        color = fgPrimary,
                     )
                     Text(
                         text = formatDuration(playbackState.durationMs),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground,
+                        color = fgPrimary,
                     )
                 }
             }
@@ -427,7 +510,7 @@ fun PlayerScreen(
                     Icon(
                         imageVector = Icons.Rounded.SkipPrevious,
                         contentDescription = stringResource(R.string.cd_previous_track),
-                        tint = MaterialTheme.colorScheme.onBackground,
+                        tint = fgPrimary,
                         modifier = Modifier.size(44.dp),
                     )
                 }
@@ -435,7 +518,7 @@ fun PlayerScreen(
                 Surface(
                     modifier = Modifier.size(78.dp),
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.onBackground,
+                    color = playCircleBg,
                     shadowElevation = 10.dp,
                 ) {
                     IconButton(
@@ -453,7 +536,7 @@ fun PlayerScreen(
                             contentDescription = stringResource(
                                 if (playbackState.isPlaying) R.string.cd_pause else R.string.cd_play,
                             ),
-                            tint = MaterialTheme.colorScheme.background,
+                            tint = playIconTint,
                             modifier = Modifier.size(40.dp),
                         )
                     }
@@ -468,13 +551,43 @@ fun PlayerScreen(
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = stringResource(R.string.cd_next_track),
-                        tint = MaterialTheme.colorScheme.onBackground,
+                        tint = fgPrimary,
                         modifier = Modifier.size(44.dp),
                     )
                 }
             }
 
-            // Bottom Row: Sliders/Audio | "letras ♪" pill | Repeat
+            // Bottom Row: Sliders/Audio | "letras ♪" or synced lyric banner | Repeat
+            val effectivePositionMs = if (isDragging) {
+                dragProgress.toLong()
+            } else {
+                playbackState.positionMs
+            }
+            val syncedLines = remember(currentTrackLyrics) {
+                if (currentTrackLyrics.isSynced) {
+                    currentTrackLyrics.lines.filter { it.timestampMs != null && it.text.isNotBlank() }
+                } else {
+                    emptyList()
+                }
+            }
+            val hasSyncedLyrics = syncedLines.isNotEmpty()
+            val activeSyncedLine = remember(syncedLines, effectivePositionMs) {
+                if (syncedLines.isEmpty()) {
+                    null
+                } else {
+                    var current: String? = null
+                    for (line in syncedLines) {
+                        val ts = line.timestampMs ?: continue
+                        if (ts <= effectivePositionMs) {
+                            current = line.text
+                        } else {
+                            break
+                        }
+                    }
+                    current
+                }
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -494,92 +607,175 @@ fun PlayerScreen(
                         tint = if (equalizerEnabled) {
                             MaterialTheme.colorScheme.primary
                         } else {
-                            MaterialTheme.colorScheme.onBackground
+                            fgPrimary
                         },
                         modifier = Modifier.size(26.dp),
                     )
                 }
 
-                Surface(
+                Box(
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 44.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .pointerInput(containerHeightPx) {
-                            val tracker = VelocityTracker()
-                            detectVerticalDragGestures(
-                                onDragStart = { tracker.resetTracking() },
-                                onVerticalDrag = { change, dragAmount ->
-                                    change.consume()
-                                    tracker.addPosition(change.uptimeMillis, change.position)
-                                    coroutineScope.launch {
-                                        val next = (lyricsExpansion.value - dragAmount / containerHeightPx)
-                                            .coerceIn(0f, 1f)
-                                        lyricsExpansion.snapTo(next)
-                                    }
-                                },
-                                onDragEnd = {
-                                    val velocityY = tracker.calculateVelocity().y
-                                    val shouldOpen = velocityY < -700f ||
-                                        (velocityY <= 350f && lyricsExpansion.value > 0.22f)
-                                    coroutineScope.launch {
-                                        lyricsExpansion.animateTo(
-                                            targetValue = if (shouldOpen) 1f else 0f,
-                                            animationSpec = spring(
-                                                dampingRatio = 0.86f,
-                                                stiffness = Spring.StiffnessMediumLow,
-                                            ),
-                                        )
-                                    }
-                                },
-                                onDragCancel = {
-                                    coroutineScope.launch {
-                                        lyricsExpansion.animateTo(
-                                            targetValue = 0f,
-                                            animationSpec = spring(
-                                                dampingRatio = 0.86f,
-                                                stiffness = Spring.StiffnessMediumLow,
-                                            ),
-                                        )
-                                    }
-                                },
+                        .weight(1f)
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .then(if (hasSyncedLyrics) Modifier.fillMaxWidth() else Modifier)
+                            .animateContentSize(
+                                animationSpec = spring(
+                                    dampingRatio = 0.86f,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
                             )
-                        }
-                        .clickable {
-                            coroutineScope.launch {
-                                lyricsExpansion.animateTo(
-                                    targetValue = 1f,
-                                    animationSpec = spring(
-                                        dampingRatio = 0.86f,
-                                        stiffness = Spring.StiffnessMediumLow,
-                                    ),
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .pointerInput(containerHeightPx) {
+                                val tracker = VelocityTracker()
+                                detectVerticalDragGestures(
+                                    onDragStart = { tracker.resetTracking() },
+                                    onVerticalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        tracker.addPosition(change.uptimeMillis, change.position)
+                                        coroutineScope.launch {
+                                            val next = (lyricsExpansion.value - dragAmount / containerHeightPx)
+                                                .coerceIn(0f, 1f)
+                                            lyricsExpansion.snapTo(next)
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        val velocityY = tracker.calculateVelocity().y
+                                        val shouldOpen = velocityY < -700f ||
+                                            (velocityY <= 350f && lyricsExpansion.value > 0.22f)
+                                        coroutineScope.launch {
+                                            lyricsExpansion.animateTo(
+                                                targetValue = if (shouldOpen) 1f else 0f,
+                                                animationSpec = spring(
+                                                    dampingRatio = 0.86f,
+                                                    stiffness = Spring.StiffnessMediumLow,
+                                                ),
+                                            )
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        coroutineScope.launch {
+                                            lyricsExpansion.animateTo(
+                                                targetValue = 0f,
+                                                animationSpec = spring(
+                                                    dampingRatio = 0.86f,
+                                                    stiffness = Spring.StiffnessMediumLow,
+                                                ),
+                                            )
+                                        }
+                                    },
+                                )
+                            }
+                            .clickable {
+                                coroutineScope.launch {
+                                    lyricsExpansion.animateTo(
+                                        targetValue = 1f,
+                                        animationSpec = spring(
+                                            dampingRatio = 0.86f,
+                                            stiffness = Spring.StiffnessMediumLow,
+                                        ),
+                                    )
+                                }
+                            }
+                            .testTag("player_lyrics_button"),
+                        shape = RoundedCornerShape(999.dp),
+                        color = lyricsPillBg,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = lyricsPillBorder,
+                        ),
+                    ) {
+                        if (hasSyncedLyrics) {
+                            AnimatedContent(
+                                targetState = activeSyncedLine,
+                                transitionSpec = {
+                                    (slideInVertically(tween(240)) { it / 3 } + fadeIn(tween(220))) togetherWith
+                                        (slideOutVertically(tween(180)) { -it / 3 } + fadeOut(tween(160)))
+                                },
+                                contentAlignment = Alignment.Center,
+                                label = "player_synced_lyric_banner",
+                            ) { lineText ->
+                                if (lineText != null) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(
+                                            space = 8.dp,
+                                            alignment = Alignment.CenterHorizontally,
+                                        ),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MusicNote,
+                                            contentDescription = null,
+                                            tint = lyricsPillContent.copy(alpha = 0.85f),
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Text(
+                                            text = lineText,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontSize = 13.5.sp,
+                                                lineHeight = 17.sp,
+                                            ),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = lyricsPillContent,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 24.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(
+                                            space = 8.dp,
+                                            alignment = Alignment.CenterHorizontally,
+                                        ),
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.player_lyrics_button),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = lyricsPillContent,
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Rounded.MusicNote,
+                                            contentDescription = null,
+                                            tint = lyricsPillContent,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 32.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.player_lyrics_button),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = lyricsPillContent,
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.MusicNote,
+                                    contentDescription = null,
+                                    tint = lyricsPillContent,
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                         }
-                        .testTag("player_lyrics_button"),
-                    shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f),
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                    ),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 32.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.player_lyrics_button),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.MusicNote,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
                     }
                 }
 
@@ -657,7 +853,7 @@ fun PlayerScreen(
                         tint = if (repeatActive) {
                             MaterialTheme.colorScheme.primary
                         } else {
-                            MaterialTheme.colorScheme.onBackground
+                            fgPrimary
                         },
                         modifier = Modifier.size(26.dp),
                     )
@@ -714,9 +910,9 @@ fun PlayerScreen(
             playbackState = playbackState,
             knownLyricsUris = knownLyricsUris,
             onTogglePlayPause = onTogglePlayPause,
+            onSeekTo = onSeekTo,
             onPlayQueueIndex = onPlayQueueIndex,
             onMoveQueueItem = onMoveQueueItem,
-            onClearQueue = onClearQueue,
             onSelectRepeatMode = onSelectRepeatMode,
             onShuffleQueue = onShuffleQueue,
             onDragDelta = { deltaY, heightPx ->

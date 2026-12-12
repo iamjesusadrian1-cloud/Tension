@@ -565,6 +565,8 @@ fun ArtistsTabView(
                                 .size(76.dp)
                                 .clip(CircleShape),
                             cornerRadius = 38,
+                            imageBytes = group.avatarBytes,
+                            imageCacheKey = "artist_avatar_${group.name.lowercase()}",
                         )
 
                         Column(

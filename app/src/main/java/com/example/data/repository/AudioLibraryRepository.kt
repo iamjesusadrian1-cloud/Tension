@@ -7,6 +7,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import com.example.data.local.ArtistMediaEntity
 import com.example.data.local.AxiomDatabase
 import com.example.data.local.EqualizerSettingsEntity
 import com.example.data.local.FavoriteTrackEntity
@@ -47,10 +48,13 @@ class AudioLibraryRepository(private val context: Context) {
     private val trackLyricsDao = database.trackLyricsDao()
     private val trackOverrideDao = database.trackOverrideDao()
     private val knownTrackUriDao = database.knownTrackUriDao()
+    private val artistMediaDao = database.artistMediaDao()
+    private val artistMediaFetcher = ArtistMediaFetcher(context)
     private val extractedLyricsCache = ConcurrentHashMap<String, String>()
     private val discoveredLyricsUris = MutableStateFlow<Set<String>>(emptySet())
 
     private val mediaStoreTracks = MutableStateFlow<List<AudioTrack>>(emptyList())
+    private val demoTracksFlow = MutableStateFlow<List<AudioTrack>>(emptyList())
 
     val userPreferences: Flow<UserPreferencesEntity> = preferencesDao
         .observePreferences()
@@ -59,7 +63,8 @@ class AudioLibraryRepository(private val context: Context) {
     private val rawMergedTracks: Flow<List<AudioTrack>> = combine(
         mediaStoreTracks,
         importedTrackDao.observeImportedTracks(),
-    ) { deviceTracks, imported ->
+        demoTracksFlow,
+    ) { deviceTracks, imported, demoTracks ->
         val seenUris = LinkedHashMap<String, AudioTrack>()
         deviceTracks.forEach { track ->
             seenUris[track.contentUri] = track
@@ -76,6 +81,11 @@ class AudioLibraryRepository(private val context: Context) {
                     albumArtUri = entity.albumArtUri,
                     dateAddedMs = entity.importedAt,
                 )
+            }
+        }
+        demoTracks.forEach { demo ->
+            if (!seenUris.containsKey(demo.contentUri)) {
+                seenUris[demo.contentUri] = demo
             }
         }
         seenUris.values.toList()
@@ -138,7 +148,16 @@ class AudioLibraryRepository(private val context: Context) {
             .sortedByDescending { it.deletedAtMs }
     }
 
-    val playlists: Flow<List<PlaylistSummary>> = playlistDao.observePlaylists()
+    val playlists: Flow<List<PlaylistSummary>> = combine(
+        playlistDao.observePlaylists(),
+        userPreferences,
+    ) { saved, prefs ->
+        if (prefs.demoModeEnabled) {
+            saved + DemoLibraryProvider.getDemoPlaylistSummaries()
+        } else {
+            saved
+        }
+    }
 
     val trackStats: Flow<List<TrackStatsEntity>> = trackStatsDao.observeAllStats()
 
@@ -350,6 +369,13 @@ class AudioLibraryRepository(private val context: Context) {
     }
 
     fun observePlaylistTracks(playlistId: Long): Flow<List<AudioTrack>> {
+        if (playlistId == DemoLibraryProvider.DEMO_PLAYLIST_INDIE_ID ||
+            playlistId == DemoLibraryProvider.DEMO_PLAYLIST_ACOUSTIC_ID
+        ) {
+            return demoTracksFlow.map { tracks ->
+                DemoLibraryProvider.getDemoTracksForPlaylist(playlistId, tracks)
+            }
+        }
         return combine(
             playlistDao.observeTracksForPlaylist(playlistId),
             overridesByUri,
@@ -375,7 +401,21 @@ class AudioLibraryRepository(private val context: Context) {
     }
 
     suspend fun deletePlaylist(playlistId: Long) {
+        if (playlistId < 0L) return
         playlistDao.deletePlaylist(playlistId)
+    }
+
+    suspend fun setDemoModeEnabled(enabled: Boolean) {
+        if (enabled) {
+            val loaded = DemoLibraryProvider.loadDemoTracks(context)
+            demoTracksFlow.value = loaded
+        } else {
+            demoTracksFlow.value = emptyList()
+        }
+    }
+
+    suspend fun clearAllArtistMediaCache() = withContext(Dispatchers.IO) {
+        artistMediaDao.clearAllArtistMedia()
     }
 
     suspend fun savePreferences(preferences: UserPreferencesEntity) {
@@ -510,6 +550,302 @@ class AudioLibraryRepository(private val context: Context) {
             albumArtUri = entity.albumArtUri,
             dateAddedMs = entity.importedAt,
         )
+    }
+
+    fun observeAllArtistAvatars(): Flow<Map<String, ByteArray>> {
+        return artistMediaDao.observeAllAvatars().map { records ->
+            buildMap {
+                records.forEach { rec ->
+                    val bytes = rec.avatarBytes
+                    if (bytes != null && bytes.isNotEmpty()) {
+                        put(rec.artistKey, bytes)
+                    }
+                }
+            }
+        }
+    }
+
+    fun observeArtistMedia(artistName: String): Flow<ArtistMediaEntity?> {
+        val key = normalizeArtistKey(artistName)
+        return artistMediaDao.observeArtistMedia(key)
+    }
+
+    suspend fun ensureArtistMediaFetched(
+        artistName: String,
+        forceRefresh: Boolean = false,
+        overwriteCustomBanner: Boolean = false,
+    ): ArtistMediaEntity? = withContext(Dispatchers.IO) {
+        val key = normalizeArtistKey(artistName)
+        if (key.isBlank() ||
+            key == "artista desconocido" ||
+            key == "unknown artist" ||
+            key == "unknown" ||
+            key == "<unknown>" ||
+            key == "varios artistas" ||
+            key == "various artists"
+        ) {
+            return@withContext null
+        }
+
+        val existing = artistMediaDao.getArtistMedia(key)
+        val hasCustomBanner = existing?.isCustomBanner == true && !overwriteCustomBanner
+        val userDeletedBanner = existing?.bannerDeletedByUser == true &&
+            !forceRefresh &&
+            !overwriteCustomBanner
+        val cachedDuplicateBanner = !hasCustomBanner &&
+            existing?.avatarBytes != null &&
+            existing.bannerBytes != null &&
+            artistMediaFetcher.areVisuallySimilar(existing.avatarBytes, existing.bannerBytes)
+        val needAvatar = forceRefresh || existing?.avatarBytes == null
+        val needBanner = !hasCustomBanner &&
+            !userDeletedBanner &&
+            (forceRefresh || existing?.bannerBytes == null || cachedDuplicateBanner)
+
+        if (!needAvatar && !needBanner) {
+            return@withContext existing
+        }
+
+        val now = System.currentTimeMillis()
+        val effectiveCooldownMs = if (existing?.avatarBytes == null || existing.bannerBytes == null) {
+            ARTIST_MISSING_RETRY_COOLDOWN_MS
+        } else {
+            ARTIST_FETCH_COOLDOWN_MS
+        }
+        if (!forceRefresh &&
+            !cachedDuplicateBanner &&
+            existing != null &&
+            (now - existing.lastAttemptAtMs) < effectiveCooldownMs
+        ) {
+            return@withContext existing
+        }
+
+        val excludedUrls = existing?.excludedBannerUrlsCsv
+            ?.lineSequence()
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.toSet()
+            .orEmpty()
+        val excludedSignatures = artistMediaFetcher.parseExclusionSignatures(
+            existing?.excludedBannerHashesCsv.orEmpty(),
+        )
+
+        val fetched = artistMediaFetcher.fetchArtistMedia(
+            artistName = artistName,
+            needAvatar = needAvatar,
+            needBanner = needBanner,
+            existingAvatarBytes = if (needAvatar) null else existing?.avatarBytes,
+            bannerSearchHint = existing?.bannerSearchHint,
+            excludedBannerUrls = excludedUrls,
+            excludedBannerSignatures = excludedSignatures,
+        )
+
+        val mergedAvatar = fetched.avatarBytes ?: existing?.avatarBytes
+        var usedNewBanner = false
+        val mergedBanner = when {
+            hasCustomBanner -> existing?.bannerBytes
+            userDeletedBanner -> null
+            fetched.bannerBytes != null -> {
+                if (mergedAvatar != null &&
+                    artistMediaFetcher.areVisuallySimilar(mergedAvatar, fetched.bannerBytes)
+                ) {
+                    null
+                } else {
+                    usedNewBanner = true
+                    fetched.bannerBytes
+                }
+            }
+            cachedDuplicateBanner -> null
+            else -> existing?.bannerBytes?.takeUnless { prev ->
+                mergedAvatar != null && artistMediaFetcher.areVisuallySimilar(mergedAvatar, prev)
+            }
+        }
+        val mergedBannerUrl = when {
+            hasCustomBanner || mergedBanner == null -> null
+            usedNewBanner -> fetched.bannerUrl
+            else -> existing?.bannerSourceUrl
+        }
+        val mergedBannerDeletedByUser = if (mergedBanner != null) {
+            false
+        } else {
+            existing?.bannerDeletedByUser == true
+        }
+
+        val updated = ArtistMediaEntity(
+            artistKey = key,
+            artistName = artistName.trim(),
+            avatarBytes = mergedAvatar,
+            bannerBytes = mergedBanner,
+            isCustomBanner = hasCustomBanner,
+            bannerSourceUrl = mergedBannerUrl,
+            bannerDeletedByUser = mergedBannerDeletedByUser,
+            bannerSearchHint = existing?.bannerSearchHint,
+            excludedBannerUrlsCsv = existing?.excludedBannerUrlsCsv.orEmpty(),
+            excludedBannerHashesCsv = existing?.excludedBannerHashesCsv.orEmpty(),
+            lastAttemptAtMs = now,
+            updatedAtMs = now,
+        )
+        artistMediaDao.upsertArtistMedia(updated)
+        updated
+    }
+
+    suspend fun searchArtistBannerWithHint(
+        artistName: String,
+        searchHint: String,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val key = normalizeArtistKey(artistName)
+        val cleanHint = searchHint.trim()
+        if (key.isBlank() || cleanHint.isBlank()) return@withContext false
+
+        val existing = artistMediaDao.getArtistMedia(key)
+        val now = System.currentTimeMillis()
+
+        val excludedUrls = buildSet {
+            existing?.excludedBannerUrlsCsv
+                ?.lineSequence()
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?.forEach { add(it) }
+            existing?.bannerSourceUrl
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { add(it) }
+        }
+        val currentBannerSig = artistMediaFetcher.buildBannerExclusionSignature(existing?.bannerBytes)
+        val combinedSignaturesCsv = listOfNotNull(
+            existing?.excludedBannerHashesCsv?.takeIf { it.isNotBlank() },
+            currentBannerSig,
+        ).joinToString(";")
+        val excludedSignatures = artistMediaFetcher.parseExclusionSignatures(combinedSignaturesCsv)
+
+        val fetched = artistMediaFetcher.fetchArtistMedia(
+            artistName = artistName,
+            needAvatar = existing?.avatarBytes == null,
+            needBanner = true,
+            existingAvatarBytes = existing?.avatarBytes,
+            bannerSearchHint = cleanHint,
+            excludedBannerUrls = excludedUrls,
+            excludedBannerSignatures = excludedSignatures,
+        )
+
+        val mergedAvatar = fetched.avatarBytes ?: existing?.avatarBytes
+        val newBanner = fetched.bannerBytes?.takeUnless { candidate ->
+            mergedAvatar != null && artistMediaFetcher.areVisuallySimilar(mergedAvatar, candidate)
+        }
+
+        val updated = ArtistMediaEntity(
+            artistKey = key,
+            artistName = artistName.trim(),
+            avatarBytes = mergedAvatar,
+            bannerBytes = newBanner ?: existing?.bannerBytes,
+            isCustomBanner = if (newBanner != null) false else (existing?.isCustomBanner == true),
+            bannerSourceUrl = if (newBanner != null) fetched.bannerUrl else existing?.bannerSourceUrl,
+            bannerDeletedByUser = if (newBanner != null) false else (existing?.bannerDeletedByUser == true),
+            bannerSearchHint = cleanHint,
+            excludedBannerUrlsCsv = existing?.excludedBannerUrlsCsv.orEmpty(),
+            excludedBannerHashesCsv = existing?.excludedBannerHashesCsv.orEmpty(),
+            lastAttemptAtMs = now,
+            updatedAtMs = now,
+        )
+        artistMediaDao.upsertArtistMedia(updated)
+        newBanner != null
+    }
+
+    suspend fun saveCustomArtistBanner(artistName: String, imageUri: Uri): Boolean = withContext(Dispatchers.IO) {
+        val key = normalizeArtistKey(artistName)
+        if (key.isBlank()) return@withContext false
+        val compressedBanner = artistMediaFetcher.processCustomBannerUri(imageUri) ?: return@withContext false
+        val existing = artistMediaDao.getArtistMedia(key)
+        val updated = ArtistMediaEntity(
+            artistKey = key,
+            artistName = artistName.trim(),
+            avatarBytes = existing?.avatarBytes,
+            bannerBytes = compressedBanner,
+            isCustomBanner = true,
+            bannerSourceUrl = null,
+            bannerDeletedByUser = false,
+            bannerSearchHint = existing?.bannerSearchHint,
+            excludedBannerUrlsCsv = existing?.excludedBannerUrlsCsv.orEmpty(),
+            excludedBannerHashesCsv = existing?.excludedBannerHashesCsv.orEmpty(),
+            lastAttemptAtMs = existing?.lastAttemptAtMs ?: 0L,
+            updatedAtMs = System.currentTimeMillis(),
+        )
+        artistMediaDao.upsertArtistMedia(updated)
+        true
+    }
+
+    suspend fun deleteArtistBanner(artistName: String): Boolean = withContext(Dispatchers.IO) {
+        val key = normalizeArtistKey(artistName)
+        if (key.isBlank()) return@withContext false
+        val existing = artistMediaDao.getArtistMedia(key) ?: return@withContext false
+        val currentBanner = existing.bannerBytes ?: return@withContext false
+        if (currentBanner.isEmpty()) return@withContext false
+
+        val updatedExcludedUrls = LinkedHashSet<String>().apply {
+            existing.excludedBannerUrlsCsv
+                .lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .forEach { add(it) }
+            existing.bannerSourceUrl
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { add(it) }
+        }.toList().takeLast(MAX_EXCLUDED_BANNER_HISTORY).joinToString("\n")
+
+        val newSignature = artistMediaFetcher.buildBannerExclusionSignature(currentBanner)
+        val updatedExcludedHashes = LinkedHashSet<String>().apply {
+            existing.excludedBannerHashesCsv
+                .split(';')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .forEach { add(it) }
+            if (!newSignature.isNullOrBlank()) {
+                add(newSignature)
+            }
+        }.toList().takeLast(MAX_EXCLUDED_BANNER_HISTORY).joinToString(";")
+
+        artistMediaDao.upsertArtistMedia(
+            existing.copy(
+                bannerBytes = null,
+                bannerSourceUrl = null,
+                isCustomBanner = false,
+                bannerDeletedByUser = true,
+                excludedBannerUrlsCsv = updatedExcludedUrls,
+                excludedBannerHashesCsv = updatedExcludedHashes,
+                updatedAtMs = System.currentTimeMillis(),
+            ),
+        )
+        true
+    }
+
+    suspend fun resetCustomArtistBanner(artistName: String): ArtistMediaEntity? = withContext(Dispatchers.IO) {
+        val key = normalizeArtistKey(artistName)
+        if (key.isBlank()) return@withContext null
+        val existing = artistMediaDao.getArtistMedia(key)
+        if (existing != null) {
+            artistMediaDao.upsertArtistMedia(
+                existing.copy(
+                    bannerBytes = null,
+                    bannerSourceUrl = null,
+                    isCustomBanner = false,
+                    bannerDeletedByUser = false,
+                    updatedAtMs = System.currentTimeMillis(),
+                ),
+            )
+        }
+        ensureArtistMediaFetched(
+            artistName = artistName,
+            forceRefresh = true,
+            overwriteCustomBanner = true,
+        )
+    }
+
+    companion object {
+        private const val ARTIST_FETCH_COOLDOWN_MS = 12 * 60 * 60 * 1000L
+        private const val ARTIST_MISSING_RETRY_COOLDOWN_MS = 20_000L
+        private const val MAX_EXCLUDED_BANNER_HISTORY = 25
+
+        fun normalizeArtistKey(artistName: String): String = artistName.trim().lowercase()
     }
 
     private fun AudioTrack.applyOverride(ov: TrackOverrideEntity?): AudioTrack {

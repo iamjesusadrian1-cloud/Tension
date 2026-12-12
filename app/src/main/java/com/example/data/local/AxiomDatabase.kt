@@ -19,8 +19,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TrackLyricsEntity::class,
         TrackOverrideEntity::class,
         KnownTrackUriEntity::class,
+        ArtistMediaEntity::class,
     ],
-    version = 8,
+    version = 12,
     exportSchema = false,
 )
 abstract class AxiomDatabase : RoomDatabase() {
@@ -33,6 +34,7 @@ abstract class AxiomDatabase : RoomDatabase() {
     abstract fun trackLyricsDao(): TrackLyricsDao
     abstract fun trackOverrideDao(): TrackOverrideDao
     abstract fun knownTrackUriDao(): KnownTrackUriDao
+    abstract fun artistMediaDao(): ArtistMediaDao
 
     companion object {
         @Volatile
@@ -182,6 +184,48 @@ abstract class AxiomDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `artist_media` (
+                        `artistKey` TEXT NOT NULL,
+                        `artistName` TEXT NOT NULL,
+                        `avatarBytes` BLOB,
+                        `bannerBytes` BLOB,
+                        `isCustomBanner` INTEGER NOT NULL DEFAULT 0,
+                        `lastAttemptAtMs` INTEGER NOT NULL DEFAULT 0,
+                        `updatedAtMs` INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(`artistKey`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "UPDATE artist_media SET bannerBytes = NULL, lastAttemptAtMs = 0 WHERE isCustomBanner = 0",
+                )
+            }
+        }
+
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE artist_media ADD COLUMN bannerSourceUrl TEXT")
+                db.execSQL("ALTER TABLE artist_media ADD COLUMN bannerDeletedByUser INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE artist_media ADD COLUMN excludedBannerUrlsCsv TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE artist_media ADD COLUMN excludedBannerHashesCsv TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE artist_media ADD COLUMN bannerSearchHint TEXT")
+            }
+        }
+
         fun getInstance(context: Context): AxiomDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -197,6 +241,10 @@ abstract class AxiomDatabase : RoomDatabase() {
                         MIGRATION_5_6,
                         MIGRATION_6_7,
                         MIGRATION_7_8,
+                        MIGRATION_8_9,
+                        MIGRATION_9_10,
+                        MIGRATION_10_11,
+                        MIGRATION_11_12,
                     )
                     .build()
                     .also { instance = it }

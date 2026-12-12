@@ -68,17 +68,30 @@ fun TrackArtwork(
     title: String,
     modifier: Modifier = Modifier,
     cornerRadius: Int = 12,
+    imageBytes: ByteArray? = null,
+    imageCacheKey: String? = null,
 ) {
     val shape = RoundedCornerShape(cornerRadius.dp)
+    val context = LocalContext.current
     Surface(
         modifier = modifier.clip(shape),
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceVariant,
     ) {
-        if (!albumArtUri.isNullOrBlank()) {
+        val modelData: Any? = when {
+            imageBytes != null && imageBytes.isNotEmpty() -> imageBytes
+            !albumArtUri.isNullOrBlank() -> albumArtUri
+            else -> null
+        }
+        if (modelData != null) {
             SubcomposeAsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(albumArtUri)
+                model = ImageRequest.Builder(context)
+                    .data(modelData)
+                    .apply {
+                        if (!imageCacheKey.isNullOrBlank() && modelData is ByteArray) {
+                            memoryCacheKey("${imageCacheKey}_${modelData.size}")
+                        }
+                    }
                     .crossfade(true)
                     .build(),
                 contentDescription = stringResource(R.string.cd_album_art, title),

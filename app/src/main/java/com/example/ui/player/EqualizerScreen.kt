@@ -194,7 +194,19 @@ fun EqualizerScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                // Interactive Frequency Response Curve Graph
+                // 1. Slowed + Reverb Mode Card (First section as requested)
+                item {
+                    SlowedReverbCard(
+                        enabled = state.slowedReverbEnabled,
+                        slowedSpeed = state.slowedSpeed,
+                        reverbLevel = state.reverbLevel,
+                        onToggleEnabled = onToggleSlowedReverb,
+                        onSlowedSpeedChange = onSlowedSpeedChange,
+                        onReverbLevelChange = onReverbLevelChange,
+                    )
+                }
+
+                // 2. Interactive Frequency Response Curve Graph
                 item {
                     FrequencyResponseCard(
                         bandGainsDb = state.bandGainsDb,
@@ -203,7 +215,7 @@ fun EqualizerScreen(
                     )
                 }
 
-                // Pro Presets Strip
+                // 3. Pro Presets Strip
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
@@ -267,18 +279,6 @@ fun EqualizerScreen(
                     }
                 }
 
-                // Slowed + Reverb Mode Card (independent atmospheric DSP + tempo/pitch shift)
-                item {
-                    SlowedReverbCard(
-                        enabled = state.slowedReverbEnabled,
-                        slowedSpeed = state.slowedSpeed,
-                        reverbLevel = state.reverbLevel,
-                        onToggleEnabled = onToggleSlowedReverb,
-                        onSlowedSpeedChange = onSlowedSpeedChange,
-                        onReverbLevelChange = onReverbLevelChange,
-                    )
-                }
-
                 // 10-Band Vertical Graphic Equalizer Faders
                 item {
                     Surface(
@@ -295,31 +295,11 @@ fun EqualizerScreen(
                                 .padding(horizontal = 14.dp, vertical = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.eq_bands_label),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    text = if (state.enabled) {
-                                        stringResource(R.string.eq_master_on)
-                                    } else {
-                                        stringResource(R.string.eq_master_off)
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (state.enabled) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                )
-                            }
+                            Text(
+                                text = stringResource(R.string.eq_bands_label),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
 
                             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                                 val fitAll = maxWidth >= 500.dp
@@ -437,21 +417,12 @@ fun EqualizerScreen(
                                             MaterialTheme.colorScheme.onSurfaceVariant
                                         },
                                     )
-                                    Column(
+                                    Text(
+                                        text = stringResource(R.string.eq_limiter_label),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.eq_limiter_label),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.eq_limiter_subtitle),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
+                                    )
                                     Switch(
                                         checked = state.limiterEnabled,
                                         onCheckedChange = onToggleLimiter,
@@ -505,29 +476,19 @@ private fun FrequencyResponseCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.GraphicEq,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.eq_subtitle_10band),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.GraphicEq,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(18.dp),
+                )
                 Text(
-                    text = "+15 / -15 dB",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = stringResource(R.string.eq_subtitle_10band),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
             }
 
@@ -870,22 +831,13 @@ private fun SlowedReverbCard(
                         )
                     }
                 }
-                Column(
+                Text(
+                    text = stringResource(R.string.eq_slowed_reverb_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.eq_slowed_reverb_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.eq_slowed_reverb_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                )
                 Switch(
                     checked = enabled,
                     onCheckedChange = onToggleEnabled,

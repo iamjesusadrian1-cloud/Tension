@@ -42,11 +42,14 @@ import com.example.playback.PlaybackUiState
 import com.example.playback.QueueShuffleResult
 import com.example.ui.theme.AxiomThemePalette
 import kotlin.math.roundToInt
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -75,13 +78,61 @@ enum class AxiomDestination {
     PLAYER,
     EQUALIZER,
     SETTINGS,
+    DEVELOPER_MENU,
 }
 
 data class ArtistGroup(
     val name: String,
     val tracks: List<AudioTrack>,
     val latestArtUri: String? = null,
-)
+    val avatarBytes: ByteArray? = null,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ArtistGroup) return false
+        if (name != other.name) return false
+        if (tracks != other.tracks) return false
+        if (latestArtUri != other.latestArtUri) return false
+        if (!avatarBytes.contentEquals(other.avatarBytes)) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = name.hashCode()
+        result = 31 * result + tracks.hashCode()
+        result = 31 * result + (latestArtUri?.hashCode() ?: 0)
+        result = 31 * result + (avatarBytes?.contentHashCode() ?: 0)
+        return result
+    }
+}
+
+data class ArtistDetailMediaState(
+    val avatarBytes: ByteArray? = null,
+    val bannerBytes: ByteArray? = null,
+    val isCustomBanner: Boolean = false,
+    val bannerSearchHint: String? = null,
+    val isFetching: Boolean = false,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ArtistDetailMediaState) return false
+        if (!avatarBytes.contentEquals(other.avatarBytes)) return false
+        if (!bannerBytes.contentEquals(other.bannerBytes)) return false
+        if (isCustomBanner != other.isCustomBanner) return false
+        if (bannerSearchHint != other.bannerSearchHint) return false
+        if (isFetching != other.isFetching) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = avatarBytes?.contentHashCode() ?: 0
+        result = 31 * result + (bannerBytes?.contentHashCode() ?: 0)
+        result = 31 * result + isCustomBanner.hashCode()
+        result = 31 * result + (bannerSearchHint?.hashCode() ?: 0)
+        result = 31 * result + isFetching.hashCode()
+        return result
+    }
+}
 
 data class AlbumGroup(
     val name: String,
@@ -114,6 +165,7 @@ data class HomeUiState(
     val selectedPlaylistTracks: List<AudioTrack> = emptyList(),
     val artists: List<ArtistGroup> = emptyList(),
     val selectedArtist: ArtistGroup? = null,
+    val selectedArtistMedia: ArtistDetailMediaState = ArtistDetailMediaState(),
     val albums: List<AlbumGroup> = emptyList(),
     val favoriteTracks: List<AudioTrack> = emptyList(),
     val recentTracks: List<AudioTrack> = emptyList(),
@@ -128,6 +180,8 @@ data class HomeUiState(
     val dspEngineType: DspEngineType = DspEngineType.STANDBY,
     val playback: PlaybackUiState = PlaybackUiState(),
     val currentTrackLyrics: TrackLyricsData = TrackLyricsData(),
+    val demoModeEnabled: Boolean = false,
+    val customAppHeaderName: String = "",
 )
 
 private data class LocalUiFilterState(
@@ -140,6 +194,7 @@ private data class LocalUiFilterState(
     val selectedPlaylistId: Long? = null,
     val selectedArtistName: String? = null,
     val powerSavingModeEnabled: Boolean = false,
+    val customAppHeaderName: String = "",
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -159,6 +214,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             platformInfo = PlatformDetector.detect(application),
             hasAudioPermission = checkAudioPermission(),
             powerSavingModeEnabled = powerPrefs.getBoolean("power_saving_mode", false),
+            customAppHeaderName = powerPrefs.getString("custom_app_header_name", "").orEmpty(),
         ),
     )
 
@@ -175,11 +231,38 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val progressTotal: Int = 0,
     )
 
+    private val fetchingArtistKeys = MutableStateFlow<Set<String>>(emptySet())
+    private val pendingArtistDeleteJobs = ConcurrentHashMap<String, Job>()
+
+    private val selectedArtistMediaFlow = localFilterState
+        .map { it.selectedArtistName }
+        .distinctUntilChanged()
+        .flatMapLatest { artistName ->
+            if (artistName.isNullOrBlank()) {
+                flowOf(ArtistDetailMediaState())
+            } else {
+                val key = AudioLibraryRepository.normalizeArtistKey(artistName)
+                combine(
+                    repository.observeArtistMedia(artistName),
+                    fetchingArtistKeys,
+                ) { entity, fetchingKeys ->
+                    ArtistDetailMediaState(
+                        avatarBytes = entity?.avatarBytes,
+                        bannerBytes = entity?.bannerBytes,
+                        isCustomBanner = entity?.isCustomBanner == true,
+                        bannerSearchHint = entity?.bannerSearchHint,
+                        isFetching = key in fetchingKeys,
+                    )
+                }
+            }
+        }
+
     private data class SecondarySettingsData(
         val hiddenTracks: List<AudioTrack>,
         val trashTracks: List<TrashTrackItem>,
         val sleepTimer: SleepTimerState,
         val driveProgress: DriveLiveProgress,
+        val artistAvatars: Map<String, ByteArray>,
     )
 
     private val secondarySettingsFlow = combine(
@@ -187,12 +270,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         repository.trashTracks,
         playbackController.sleepTimerState,
         driveLiveStatus,
-    ) { hidden, trash, sleepTimer, driveProgress ->
+        repository.observeAllArtistAvatars(),
+    ) { hidden, trash, sleepTimer, driveProgress, artistAvatars ->
         SecondarySettingsData(
             hiddenTracks = hidden,
             trashTracks = trash,
             sleepTimer = sleepTimer,
             driveProgress = driveProgress,
+            artistAvatars = artistAvatars,
         )
     }
 
@@ -204,6 +289,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val dspEngineType: DspEngineType,
         val knownLyricsUris: Set<String>,
         val secondary: SecondarySettingsData,
+        val selectedArtistMedia: ArtistDetailMediaState,
     )
 
     @Suppress("UNCHECKED_CAST")
@@ -215,6 +301,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         playbackController.dspEngineType,
         repository.knownLyricsUris,
         secondarySettingsFlow,
+        selectedArtistMediaFlow,
     ) { values ->
         PersistedData(
             prefs = values[0] as UserPreferencesEntity,
@@ -224,6 +311,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             dspEngineType = values[4] as DspEngineType,
             knownLyricsUris = values[5] as Set<String>,
             secondary = values[6] as SecondarySettingsData,
+            selectedArtistMedia = values[7] as ArtistDetailMediaState,
         )
     }
 
@@ -296,16 +384,19 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        val artistAvatars = persisted.secondary.artistAvatars
         val artists = tracks
             .groupBy { it.artist }
             .map { (artist, groupTracks) ->
                 val latestFirst = groupTracks.sortedByDescending { it.dateAddedMs }
                 val latestArtUri = latestFirst.firstOrNull()?.albumArtUri
                     ?: latestFirst.firstNotNullOfOrNull { it.albumArtUri }
+                val avatarBytes = artistAvatars[AudioLibraryRepository.normalizeArtistKey(artist)]
                 ArtistGroup(
                     name = artist,
                     tracks = latestFirst,
                     latestArtUri = latestArtUri,
+                    avatarBytes = avatarBytes,
                 )
             }
             .sortedWith(
@@ -412,6 +503,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             selectedPlaylistTracks = playlistTracks,
             artists = artists,
             selectedArtist = selectedArtist,
+            selectedArtistMedia = persisted.selectedArtistMedia,
             albums = albums,
             favoriteTracks = favoriteTracks,
             recentTracks = recentTracks,
@@ -426,6 +518,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             dspEngineType = dspType,
             playback = playback,
             currentTrackLyrics = currentTrackLyrics,
+            demoModeEnabled = prefs.demoModeEnabled,
+            customAppHeaderName = filter.customAppHeaderName,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -448,7 +542,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             refreshLibrary()
         }
         viewModelScope.launch {
+            var lastDemoEnabled: Boolean? = null
             repository.userPreferences.collect { prefs ->
+                if (lastDemoEnabled != prefs.demoModeEnabled) {
+                    lastDemoEnabled = prefs.demoModeEnabled
+                    repository.setDemoModeEnabled(prefs.demoModeEnabled)
+                }
                 latestNotificationSettings = NotificationSettingsState(
                     notifyNewSongs = prefs.notifyNewSongs,
                     notifyPlaybackStatus = prefs.notifyPlaybackStatus,
@@ -457,6 +556,27 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 PlaybackRuntime.updateNotificationSettings(latestNotificationSettings)
             }
+        }
+    }
+
+    fun setDemoModeEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setDemoModeEnabled(enabled)
+            val current = repository.userPreferences.first()
+            repository.savePreferences(current.copy(demoModeEnabled = enabled))
+        }
+    }
+
+    fun setCustomAppHeaderName(name: String) {
+        val cleaned = name.trim().take(28)
+        powerPrefs.edit().putString("custom_app_header_name", cleaned).apply()
+        localFilterState.update { it.copy(customAppHeaderName = cleaned) }
+    }
+
+    fun clearArtistMediaCache(onDone: () -> Unit) {
+        viewModelScope.launch {
+            repository.clearAllArtistMediaCache()
+            onDone()
         }
     }
 
@@ -559,6 +679,104 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 selectedArtistName = artistName,
                 currentDestination = AxiomDestination.ARTIST_DETAIL,
             )
+        }
+        fetchArtistMediaInternal(
+            artistName = artistName,
+            forceRefresh = false,
+            overwriteCustomBanner = false,
+        )
+    }
+
+    fun refreshArtistMedia(artistName: String, onDone: (Boolean) -> Unit = {}) {
+        fetchArtistMediaInternal(
+            artistName = artistName,
+            forceRefresh = true,
+            overwriteCustomBanner = true,
+            onDone = onDone,
+        )
+    }
+
+    fun setCustomArtistBanner(artistName: String, imageUri: Uri, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val saved = repository.saveCustomArtistBanner(artistName, imageUri)
+            onDone(saved)
+        }
+    }
+
+    fun searchArtistBannerWithHint(
+        artistName: String,
+        searchHint: String,
+        onDone: (Boolean) -> Unit = {},
+    ) {
+        val key = AudioLibraryRepository.normalizeArtistKey(artistName)
+        if (key.isBlank() || searchHint.isBlank() || key in fetchingArtistKeys.value) {
+            onDone(false)
+            return
+        }
+        viewModelScope.launch {
+            pendingArtistDeleteJobs[key]?.join()
+            fetchingArtistKeys.update { it + key }
+            val found = try {
+                repository.searchArtistBannerWithHint(artistName, searchHint)
+            } finally {
+                fetchingArtistKeys.update { it - key }
+            }
+            onDone(found)
+        }
+    }
+
+    fun deleteArtistBanner(artistName: String, onDone: (Boolean) -> Unit = {}) {
+        val key = AudioLibraryRepository.normalizeArtistKey(artistName)
+        if (key.isBlank()) {
+            onDone(false)
+            return
+        }
+        val job = viewModelScope.launch {
+            val deleted = repository.deleteArtistBanner(artistName)
+            onDone(deleted)
+        }
+        pendingArtistDeleteJobs[key] = job
+        job.invokeOnCompletion {
+            pendingArtistDeleteJobs.remove(key, job)
+        }
+    }
+
+    fun restoreAutoArtistBanner(artistName: String, onDone: (Boolean) -> Unit) {
+        val key = AudioLibraryRepository.normalizeArtistKey(artistName)
+        if (key in fetchingArtistKeys.value) return
+        viewModelScope.launch {
+            pendingArtistDeleteJobs[key]?.join()
+            fetchingArtistKeys.update { it + key }
+            val result = try {
+                repository.resetCustomArtistBanner(artistName)
+            } finally {
+                fetchingArtistKeys.update { it - key }
+            }
+            onDone(result?.bannerBytes != null)
+        }
+    }
+
+    private fun fetchArtistMediaInternal(
+        artistName: String,
+        forceRefresh: Boolean,
+        overwriteCustomBanner: Boolean,
+        onDone: (Boolean) -> Unit = {},
+    ) {
+        val key = AudioLibraryRepository.normalizeArtistKey(artistName)
+        if (key.isBlank() || key in fetchingArtistKeys.value) return
+        viewModelScope.launch {
+            pendingArtistDeleteJobs[key]?.join()
+            fetchingArtistKeys.update { it + key }
+            val result = try {
+                repository.ensureArtistMediaFetched(
+                    artistName = artistName,
+                    forceRefresh = forceRefresh,
+                    overwriteCustomBanner = overwriteCustomBanner,
+                )
+            } finally {
+                fetchingArtistKeys.update { it - key }
+            }
+            onDone(result?.avatarBytes != null || result?.bannerBytes != null)
         }
     }
 

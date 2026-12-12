@@ -11,6 +11,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -33,8 +36,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CenterFocusWeak
-import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
@@ -54,7 +55,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,6 +77,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,7 +86,7 @@ import com.example.R
 import com.example.model.AudioTrack
 import com.example.playback.PlaybackUiState
 import com.example.ui.components.TrackArtwork
-import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @Composable
 fun QueueOverlay(
@@ -93,9 +94,9 @@ fun QueueOverlay(
     playbackState: PlaybackUiState,
     knownLyricsUris: Set<String>,
     onTogglePlayPause: () -> Unit,
+    onSeekTo: (Long) -> Unit,
     onPlayQueueIndex: (Int) -> Unit,
     onMoveQueueItem: (fromIndex: Int, toIndex: Int) -> Unit,
-    onClearQueue: () -> Unit,
     onSelectRepeatMode: (Int) -> Unit,
     onShuffleQueue: () -> Unit,
     onDragDelta: (deltaYPx: Float, containerHeightPx: Float) -> Unit,
@@ -108,7 +109,6 @@ fun QueueOverlay(
 
     BackHandler(enabled = clampedProgress > 0.2f, onBack = onDismiss)
 
-    val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val track = playbackState.currentTrack
     val progressFraction = if (playbackState.durationMs > 0L) {
@@ -243,20 +243,86 @@ fun QueueOverlay(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Box(
+                    var isScrubbing by remember { mutableStateOf(false) }
+                    var scrubFraction by remember { mutableFloatStateOf(0f) }
+                    val displayedFraction = if (isScrubbing) scrubFraction else progressFraction
+                    val durationMs = playbackState.durationMs
+                    val latestDurationMs by rememberUpdatedState(durationMs)
+
+                    BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 4.dp)
-                            .height(4.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.outlineVariant),
+                            .height(28.dp)
+                            .pointerInput(Unit) {
+                                detectTapGestures { offset ->
+                                    if (latestDurationMs > 0L && size.width > 0) {
+                                        val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                        onSeekTo((fraction * latestDurationMs).toLong())
+                                    }
+                                }
+                            }
+                            .pointerInput(Unit) {
+                                detectHorizontalDragGestures(
+                                    onDragStart = { startOffset ->
+                                        if (latestDurationMs > 0L && size.width > 0) {
+                                            isScrubbing = true
+                                            scrubFraction = (startOffset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                        }
+                                    },
+                                    onHorizontalDrag = { change, _ ->
+                                        change.consume()
+                                        if (latestDurationMs > 0L && size.width > 0) {
+                                            scrubFraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        if (isScrubbing && latestDurationMs > 0L) {
+                                            onSeekTo((scrubFraction * latestDurationMs).toLong())
+                                        }
+                                        isScrubbing = false
+                                    },
+                                    onDragCancel = {
+                                        isScrubbing = false
+                                    },
+                                )
+                            }
+                            .testTag("queue_mini_seekbar"),
+                        contentAlignment = Alignment.CenterStart,
                     ) {
+                        val thumbDiameter = if (isScrubbing) 16.dp else 13.dp
+                        val thumbPx = with(LocalDensity.current) { thumbDiameter.toPx() }
+                        val maxOffsetPx = (constraints.maxWidth.toFloat() - thumbPx).coerceAtLeast(0f)
+                        val thumbOffsetX = (displayedFraction * maxOffsetPx).roundToInt()
+
                         Box(
                             modifier = Modifier
-                                .fillMaxHeight()
-                                .fillMaxWidth(progressFraction)
+                                .fillMaxWidth()
+                                .height(4.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary),
+                                .background(MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(displayedFraction)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary),
+                            )
+                        }
+
+                        Surface(
+                            modifier = Modifier
+                                .offset { IntOffset(thumbOffsetX, 0) }
+                                .size(thumbDiameter)
+                                .testTag("queue_mini_seek_thumb"),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
+                            shadowElevation = 3.dp,
+                            border = BorderStroke(
+                                width = 1.5.dp,
+                                color = MaterialTheme.colorScheme.background,
+                            ),
+                            content = {},
                         )
                     }
                 }
@@ -331,13 +397,12 @@ fun QueueOverlay(
                             )
                         }
 
-                        // Sheet header: "Fila" + [Locate Current] [Clear Queue]
+                        // Sheet header: "Fila"
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 22.dp, end = 12.dp, bottom = 8.dp),
+                                .padding(horizontal = 22.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
                                 text = stringResource(R.string.queue_title),
@@ -345,47 +410,6 @@ fun QueueOverlay(
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onBackground,
                             )
-
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(
-                                    onClick = {
-                                        val cur = playbackState.currentQueueIndex
-                                        if (cur in playbackState.queue.indices) {
-                                            coroutineScope.launch {
-                                                listState.animateScrollToItem((cur - 1).coerceAtLeast(0))
-                                            }
-                                        }
-                                    },
-                                    enabled = playbackState.currentQueueIndex in playbackState.queue.indices,
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .testTag("queue_locate_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CenterFocusWeak,
-                                        contentDescription = stringResource(R.string.cd_queue_locate),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-
-                                IconButton(
-                                    onClick = onClearQueue,
-                                    enabled = playbackState.queue.size > 1,
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .testTag("queue_clear_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CleaningServices,
-                                        contentDescription = stringResource(R.string.cd_queue_clear),
-                                        tint = if (playbackState.queue.size > 1) {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-                                        },
-                                    )
-                                }
-                            }
                         }
 
                         if (playbackState.queue.isEmpty()) {

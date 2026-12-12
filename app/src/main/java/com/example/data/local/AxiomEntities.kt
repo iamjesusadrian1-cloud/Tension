@@ -135,3 +135,55 @@ data class KnownTrackUriEntity(
     @PrimaryKey val contentUri: String,
     val firstSeenAt: Long = System.currentTimeMillis(),
 )
+
+@Entity(tableName = "artist_media")
+data class ArtistMediaEntity(
+    @PrimaryKey val artistKey: String,
+    val artistName: String,
+    @androidx.room.ColumnInfo(typeAffinity = androidx.room.ColumnInfo.BLOB)
+    val avatarBytes: ByteArray? = null,
+    @androidx.room.ColumnInfo(typeAffinity = androidx.room.ColumnInfo.BLOB)
+    val bannerBytes: ByteArray? = null,
+    val isCustomBanner: Boolean = false,
+    val bannerSourceUrl: String? = null,
+    val bannerDeletedByUser: Boolean = false,
+    val bannerSearchHint: String? = null,
+    val excludedBannerUrlsCsv: String = "",
+    val excludedBannerHashesCsv: String = "",
+    val lastAttemptAtMs: Long = 0L,
+    val updatedAtMs: Long = System.currentTimeMillis(),
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ArtistMediaEntity) return false
+        if (artistKey != other.artistKey) return false
+        if (artistName != other.artistName) return false
+        if (!avatarBytes.contentEquals(other.avatarBytes)) return false
+        if (!bannerBytes.contentEquals(other.bannerBytes)) return false
+        if (isCustomBanner != other.isCustomBanner) return false
+        if (bannerSourceUrl != other.bannerSourceUrl) return false
+        if (bannerDeletedByUser != other.bannerDeletedByUser) return false
+        if (bannerSearchHint != other.bannerSearchHint) return false
+        if (excludedBannerUrlsCsv != other.excludedBannerUrlsCsv) return false
+        if (excludedBannerHashesCsv != other.excludedBannerHashesCsv) return false
+        if (lastAttemptAtMs != other.lastAttemptAtMs) return false
+        if (updatedAtMs != other.updatedAtMs) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = artistKey.hashCode()
+        result = 31 * result + artistName.hashCode()
+        result = 31 * result + (avatarBytes?.contentHashCode() ?: 0)
+        result = 31 * result + (bannerBytes?.contentHashCode() ?: 0)
+        result = 31 * result + isCustomBanner.hashCode()
+        result = 31 * result + (bannerSourceUrl?.hashCode() ?: 0)
+        result = 31 * result + bannerDeletedByUser.hashCode()
+        result = 31 * result + (bannerSearchHint?.hashCode() ?: 0)
+        result = 31 * result + excludedBannerUrlsCsv.hashCode()
+        result = 31 * result + excludedBannerHashesCsv.hashCode()
+        result = 31 * result + lastAttemptAtMs.hashCode()
+        result = 31 * result + updatedAtMs.hashCode()
+        return result
+    }
+}

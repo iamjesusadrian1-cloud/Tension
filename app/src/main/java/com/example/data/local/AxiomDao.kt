@@ -149,3 +149,38 @@ interface KnownTrackUriDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertKnownUris(items: List<KnownTrackUriEntity>)
 }
+
+data class ArtistAvatarRecord(
+    val artistKey: String,
+    val avatarBytes: ByteArray?,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ArtistAvatarRecord) return false
+        return artistKey == other.artistKey && avatarBytes.contentEquals(other.avatarBytes)
+    }
+
+    override fun hashCode(): Int {
+        var result = artistKey.hashCode()
+        result = 31 * result + (avatarBytes?.contentHashCode() ?: 0)
+        return result
+    }
+}
+
+@Dao
+interface ArtistMediaDao {
+    @Query("SELECT * FROM artist_media WHERE artistKey = :artistKey LIMIT 1")
+    fun observeArtistMedia(artistKey: String): Flow<ArtistMediaEntity?>
+
+    @Query("SELECT * FROM artist_media WHERE artistKey = :artistKey LIMIT 1")
+    suspend fun getArtistMedia(artistKey: String): ArtistMediaEntity?
+
+    @Query("SELECT artistKey, avatarBytes FROM artist_media WHERE avatarBytes IS NOT NULL")
+    fun observeAllAvatars(): Flow<List<ArtistAvatarRecord>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertArtistMedia(media: ArtistMediaEntity)
+
+    @Query("DELETE FROM artist_media")
+    suspend fun clearAllArtistMedia()
+}

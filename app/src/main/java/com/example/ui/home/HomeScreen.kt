@@ -11,15 +11,18 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -27,22 +30,30 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -57,6 +68,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -71,6 +84,7 @@ fun HomeScreen(
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenPlayer: () -> Unit,
+    onOpenDeveloperMenu: () -> Unit = {},
     onTrackLongClick: (AudioTrack) -> Unit = {},
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
@@ -81,6 +95,9 @@ fun HomeScreen(
     val context = LocalContext.current
     var showStatsDialog by remember { mutableStateOf(false) }
     var isSortMenuOpen by remember { mutableStateOf(false) }
+    var devTapCount by remember { mutableIntStateOf(0) }
+    var lastDevTapMs by remember { mutableLongStateOf(0L) }
+    var showDevCodeDialog by remember { mutableStateOf(false) }
 
     val permissionDeniedMessage = stringResource(R.string.msg_permission_denied)
 
@@ -140,9 +157,28 @@ fun HomeScreen(
                         actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     ),
                     title = {
+                        val headerTitle = uiState.customAppHeaderName.ifBlank {
+                            stringResource(R.string.app_name)
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) {
+                                    val now = System.currentTimeMillis()
+                                    val nextCount = if (now - lastDevTapMs > 2_500L) 1 else devTapCount + 1
+                                    lastDevTapMs = now
+                                    if (nextCount >= 10) {
+                                        devTapCount = 0
+                                        showDevCodeDialog = true
+                                    } else {
+                                        devTapCount = nextCount
+                                    }
+                                }
+                                .testTag("home_app_title"),
                         ) {
                             Image(
                                 painter = painterResource(R.drawable.ic_axiom_logo),
@@ -159,7 +195,7 @@ fun HomeScreen(
                             )
 
                             Text(
-                                text = stringResource(R.string.app_name),
+                                text = headerTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 fontStyle = FontStyle.Italic,
@@ -337,6 +373,96 @@ fun HomeScreen(
             onDismiss = { showStatsDialog = false },
         )
     }
+
+    if (showDevCodeDialog) {
+        DeveloperAccessDialog(
+            onDismiss = { showDevCodeDialog = false },
+            onUnlocked = {
+                showDevCodeDialog = false
+                onOpenDeveloperMenu()
+            },
+        )
+    }
+}
+
+private const val DEV_ACCESS_CODE = "18062009"
+
+@Composable
+private fun DeveloperAccessDialog(
+    onDismiss: () -> Unit,
+    onUnlocked: () -> Unit,
+) {
+    var codeInput by remember { mutableStateOf("") }
+    var showError by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.Lock,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        },
+        title = {
+            Text(
+                text = stringResource(R.string.dev_unlock_title),
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = stringResource(R.string.dev_unlock_subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = codeInput,
+                    onValueChange = { value ->
+                        if (value.length <= 12) {
+                            codeInput = value.filter { it.isDigit() }
+                            showError = false
+                        }
+                    },
+                    label = { Text(stringResource(R.string.dev_unlock_hint)) },
+                    singleLine = true,
+                    isError = showError,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dev_unlock_code_input"),
+                )
+                if (showError) {
+                    Text(
+                        text = stringResource(R.string.dev_unlock_wrong_code),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (codeInput.trim() == DEV_ACCESS_CODE) {
+                        onUnlocked()
+                    } else {
+                        showError = true
+                    }
+                },
+                modifier = Modifier.testTag("dev_unlock_confirm_button"),
+            ) {
+                Text(stringResource(R.string.dev_unlock_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
 }
 
 @Composable
