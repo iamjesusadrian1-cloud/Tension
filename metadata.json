@@ -1,5 +1,5 @@
 {
-  "name": "Axiom Player",
+  "name": "SoundDeck",
   "description": "Reproductor de música offline gratuito y sin anuncios con modo oscuro y paletas personalizables.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

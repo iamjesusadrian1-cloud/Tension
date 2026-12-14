@@ -39,7 +39,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -59,8 +58,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -72,12 +71,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.graphics.ColorUtils
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.model.AudioTrack
 import com.example.ui.theme.LocalAxiomGradientSpec
-import com.example.ui.theme.contrastingForeground
 import com.example.ui.theme.isVeryDark
 import kotlinx.coroutines.launch
 
@@ -164,17 +164,20 @@ fun HomeScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
+                            .padding(start = 16.dp, end = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         val headerTitle = uiState.customAppHeaderName.ifBlank {
                             stringResource(R.string.app_name)
                         }
+                        val titleFontSize = (MaterialTheme.typography.titleLarge.fontSize.value - 1f)
+                            .coerceAtLeast(16f)
+                            .sp
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .clickable(
@@ -198,13 +201,16 @@ fun HomeScreen(
                                 contentDescription = stringResource(R.string.cd_app_logo),
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(10.dp)),
+                                    .size(24.dp)
+                                    .clip(RoundedCornerShape(6.dp)),
                             )
 
                             Text(
                                 text = headerTitle,
-                                style = MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontSize = titleFontSize,
+                                    lineHeight = 24.sp,
+                                ),
                                 fontWeight = FontWeight.ExtraBold,
                                 fontStyle = FontStyle.Italic,
                                 color = MaterialTheme.colorScheme.onBackground,
@@ -214,47 +220,42 @@ fun HomeScreen(
                         }
 
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(0.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            IconButton(
+                            TopHeaderActionButton(
                                 onClick = {
                                     isSortMenuOpen = false
                                     onOpenSearch()
                                 },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("search_button"),
+                                testTag = "search_button",
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Search,
                                     contentDescription = stringResource(R.string.cd_search),
                                     tint = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.size(24.75.dp),
                                 )
                             }
 
-                            IconButton(
+                            TopHeaderActionButton(
                                 onClick = { showStatsDialog = true },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("stats_button"),
+                                testTag = "stats_button",
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_stats_chart),
                                     contentDescription = stringResource(R.string.cd_stats),
                                     tint = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.size(22.dp),
+                                    modifier = Modifier.size(23.75.dp),
                                 )
                             }
 
-                            IconButton(
+                            TopHeaderActionButton(
                                 onClick = {
                                     viewModel.selectTab(LibraryTab.SONGS)
                                     isSortMenuOpen = !isSortMenuOpen
                                 },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("sort_filter_button"),
+                                testTag = "sort_filter_button",
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_sort_filter),
@@ -264,24 +265,22 @@ fun HomeScreen(
                                     } else {
                                         MaterialTheme.colorScheme.onBackground
                                     },
-                                    modifier = Modifier.size(22.dp),
+                                    modifier = Modifier.size(23.75.dp),
                                 )
                             }
 
-                            IconButton(
+                            TopHeaderActionButton(
                                 onClick = {
                                     isSortMenuOpen = false
                                     onOpenSettings()
                                 },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("settings_button"),
+                                testTag = "settings_button",
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_settings_hex),
                                     contentDescription = stringResource(R.string.cd_settings),
                                     tint = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.size(22.dp),
+                                    modifier = Modifier.size(23.75.dp),
                                 )
                             }
                         }
@@ -413,6 +412,36 @@ fun HomeScreen(
 }
 
 @Composable
+private fun TopHeaderActionButton(
+    onClick: () -> Unit,
+    testTag: String,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .width(38.dp)
+            .height(48.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+    }
+}
+
+private fun darkenTabTone(color: Color): Color {
+    if (color.isVeryDark()) return Color(0xFF1A1A22)
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(color.toArgb(), hsl)
+    if (hsl[1] > 0.05f) {
+        hsl[1] = (hsl[1] + 0.06f).coerceIn(0f, 0.92f)
+    }
+    hsl[2] = (hsl[2] * 0.52f).coerceIn(0.14f, 0.27f)
+    return Color(ColorUtils.HSLToColor(hsl))
+}
+
+@Composable
 private fun TopLibraryTabRow(
     selectedTab: LibraryTab,
     allBlack: Boolean,
@@ -420,14 +449,14 @@ private fun TopLibraryTabRow(
     onTabSelected: (LibraryTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val activePillColors = remember(gradientColors, allBlack) {
-        if (allBlack) {
-            listOf(Color(0xFF1F1F28), Color(0xFF16161D))
-        } else if (gradientColors.size >= 2) {
-            gradientColors
-        } else {
-            listOf(gradientColors.first(), gradientColors.first())
-        }
+    val baseColor = remember(gradientColors) {
+        gradientColors.firstOrNull { !it.isVeryDark() } ?: gradientColors.first()
+    }
+    val darkSelectedColor = remember(baseColor, allBlack) {
+        if (allBlack) Color(0xFF1B1B24) else darkenTabTone(baseColor)
+    }
+    val darkUnselectedColor = remember(darkSelectedColor, allBlack) {
+        if (allBlack) Color(0xFF101016) else darkSelectedColor.copy(alpha = 0.44f)
     }
 
     Row(
@@ -442,11 +471,15 @@ private fun TopLibraryTabRow(
             val selected = tab == selectedTab
             val textColor by animateColorAsState(
                 targetValue = if (selected) {
-                    if (allBlack) Color.White else activePillColors.first().contrastingForeground()
+                    Color.White
                 } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
+                    Color.White.copy(alpha = 0.84f)
                 },
                 label = "top_tab_text",
+            )
+            val containerColor by animateColorAsState(
+                targetValue = if (selected) darkSelectedColor else darkUnselectedColor,
+                label = "top_tab_container",
             )
 
             Surface(
@@ -456,30 +489,26 @@ private fun TopLibraryTabRow(
                     .clickable { onTabSelected(tab) }
                     .testTag(tab.testTag),
                 shape = CircleShape,
-                color = if (selected) {
-                    Color.Transparent
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.56f)
-                },
+                color = containerColor,
                 border = BorderStroke(
                     width = 1.dp,
                     color = if (selected) {
-                        if (allBlack) Color.White.copy(alpha = 0.36f) else Color.Transparent
+                        if (allBlack) {
+                            Color.White.copy(alpha = 0.36f)
+                        } else {
+                            baseColor.copy(alpha = 0.68f)
+                        }
                     } else {
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                        if (allBlack) {
+                            Color.White.copy(alpha = 0.16f)
+                        } else {
+                            baseColor.copy(alpha = 0.26f)
+                        }
                     },
                 ),
             ) {
                 Box(
-                    modifier = Modifier
-                        .then(
-                            if (selected) {
-                                Modifier.background(Brush.horizontalGradient(activePillColors))
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .padding(horizontal = 18.dp),
+                    modifier = Modifier.padding(horizontal = 18.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(

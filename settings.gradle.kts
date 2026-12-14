@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Axiom Player"
+rootProject.name = "SoundDeck"
 
 include(":app")

@@ -396,7 +396,7 @@ object PlaybackRuntime {
         return AudioTrack(
             id = "saved_${uri.hashCode()}",
             contentUri = uri,
-            title = prefs.getString(KEY_TITLE, null) ?: "Axiom Player",
+            title = prefs.getString(KEY_TITLE, null) ?: "SoundDeck",
             artist = prefs.getString(KEY_ARTIST, null) ?: "Artista desconocido",
             album = prefs.getString(KEY_ALBUM, null) ?: "Álbum desconocido",
             durationMs = prefs.getLong(KEY_DURATION_MS, 0L),

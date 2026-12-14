@@ -1,6 +1,6 @@
 <resources>
-    <string name="app_name">Axiom Player</string>
-    <string name="cd_app_logo">Logotipo de Axiom Player</string>
+    <string name="app_name">SoundDeck</string>
+    <string name="cd_app_logo">Logotipo de SoundDeck</string>
     <string name="cd_search">Buscar en la biblioteca</string>
     <string name="cd_settings">Ajustes</string>
     <string name="cd_clear_search">Limpiar búsqueda</string>
@@ -58,10 +58,10 @@
     <string name="sheet_pitch_slider_label">Tono / Pitch (-12.0 a +12.0)</string>
     <string name="settings_title">Ajustes</string>
     <string name="settings_palettes_section">Paletas de tema oscuro</string>
-    <string name="settings_palettes_subtitle">Elige la atmósfera visual de Axiom Player.</string>
+    <string name="settings_palettes_subtitle">Elige la atmósfera visual de SoundDeck.</string>
     <string name="settings_color_picker_section">Crear degradado personalizado</string>
     <string name="settings_color_picker_subtitle">Elige 1, 2 o 3 colores para el fondo o degradado de la interfaz principal.</string>
-    <string name="settings_about_title">Axiom Player · Offline</string>
+    <string name="settings_about_title">SoundDeck · Offline</string>
     <string name="settings_about_subtitle" formatted="false">100% gratuito, sin anuncios y con persistencia local en el dispositivo.</string>
     <string name="settings_platform_section">Plataforma detectada</string>
     <string name="platform_name_smartphone">Smartphone</string>
@@ -73,7 +73,7 @@
     <string name="cd_stats">Estadísticas</string>
     <string name="cd_sort_filter">Ordenar canciones</string>
     <string name="stats_title">Tus estadísticas</string>
-    <string name="stats_subtitle">Resumen de tu biblioteca y actividad dentro de Axiom Player.</string>
+    <string name="stats_subtitle">Resumen de tu biblioteca y actividad dentro de SoundDeck.</string>
     <string name="stats_songs_label">Canciones</string>
     <string name="stats_minutes_label">Minutos escuchados</string>
     <string name="stats_favorite_artist_label">Artista favorito</string>
@@ -255,7 +255,7 @@
 
     <!-- Notifications -->
     <string name="notif_permission_title">Permiso de notificaciones</string>
-    <string name="notif_permission_desc">Permite que Axiom Player te avise cuando se añadan nuevas canciones o termine el temporizador.</string>
+    <string name="notif_permission_desc">Permite que SoundDeck te avise cuando se añadan nuevas canciones o termine el temporizador.</string>
     <string name="notif_permission_button">Permitir notificaciones</string>
     <string name="notif_new_songs_pref_title">Nuevas canciones añadidas</string>
     <string name="notif_new_songs_pref_desc">Avisar cuando se detecten o importen canciones nuevas en la app.</string>
@@ -397,16 +397,16 @@
     <string name="msg_ringtone_success">\"%1$s\" establecida como tono de llamada.</string>
     <string name="msg_ringtone_error">No se pudo establecer como tono de llamada.</string>
     <string name="ringtone_permission_title">Permiso para tono de llamada</string>
-    <string name="ringtone_permission_body">Para cambiar tu tono de llamada, habilita \"Modificar configuración del sistema\" para Axiom Player y vuelve atrás.</string>
+    <string name="ringtone_permission_body">Para cambiar tu tono de llamada, habilita \"Modificar configuración del sistema\" para SoundDeck y vuelve atrás.</string>
     <string name="ringtone_permission_action">Abrir ajustes</string>
 
     <!-- System Media Notification & Home Screen Widget -->
     <string name="notif_action_favorite">Me gusta</string>
     <string name="notif_action_unfavorite">Quitar me gusta</string>
     <string name="widget_description">Controla tu música, cambia canciones y marca favoritas desde la pantalla principal.</string>
-    <string name="widget_no_track_title">Axiom Player</string>
+    <string name="widget_no_track_title">SoundDeck</string>
     <string name="widget_no_track_subtitle">Toca para elegir una canción</string>
-    <string name="cd_widget_open_player">Abrir reproductor de Axiom Player</string>
+    <string name="cd_widget_open_player">Abrir reproductor de SoundDeck</string>
 
     <!-- Hidden Developer Menu -->
     <string name="dev_unlock_title">Acceso de Desarrollo</string>
