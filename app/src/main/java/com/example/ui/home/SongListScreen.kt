@@ -216,37 +216,19 @@ fun SongListItem(
     onLongClick: (() -> Unit)? = null,
     playCountBadge: Int? = null,
 ) {
-    Surface(
+    Row(
         modifier = modifier
             .fillMaxWidth()
             .testTag("song_item_${track.id}")
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
-            ),
-        shape = RoundedCornerShape(16.dp),
-        color = if (isCurrent) {
-            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.80f)
-        } else {
-            MaterialTheme.colorScheme.surface.copy(alpha = 0.56f)
-        },
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isCurrent) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f)
-            },
-        ),
+            )
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
             Box(contentAlignment = Alignment.Center) {
                 TrackArtwork(
                     albumArtUri = track.albumArtUri,
@@ -287,7 +269,7 @@ fun SongListItem(
                         color = if (isCurrent) {
                             MaterialTheme.colorScheme.primary
                         } else {
-                            MaterialTheme.colorScheme.onSurface
+                            MaterialTheme.colorScheme.onBackground
                         },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -324,7 +306,7 @@ fun SongListItem(
                 Text(
                     text = track.artist,
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.74f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -337,12 +319,11 @@ fun SongListItem(
                     color = if (isCurrent) {
                         MaterialTheme.colorScheme.primary
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                        MaterialTheme.colorScheme.onBackground.copy(alpha = 0.74f)
                     },
                     modifier = Modifier.padding(start = 4.dp),
                 )
             }
-        }
     }
 }
 
@@ -385,53 +366,43 @@ private fun LibraryLoadingSkeleton(
         }
 
         repeat(7) { index ->
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.56f),
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                ),
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = alpha),
+                        ),
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(54.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .fillMaxWidth(if (index % 2 == 0) 0.68f else 0.54f)
+                            .height(14.dp)
+                            .clip(RoundedCornerShape(6.dp))
                             .background(
                                 MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = alpha),
                             ),
                     )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(if (index % 2 == 0) 0.68f else 0.54f)
-                                .height(14.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(
-                                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = alpha),
-                                ),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(if (index % 2 == 0) 0.42f else 0.36f)
-                                .height(11.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(
-                                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha),
-                                ),
-                        )
-                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(if (index % 2 == 0) 0.42f else 0.36f)
+                            .height(11.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(
+                                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha),
+                            ),
+                    )
                 }
             }
         }

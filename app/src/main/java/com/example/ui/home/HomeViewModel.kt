@@ -693,7 +693,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 state.playerReturnDestination
             }
-            if (destination != AxiomDestination.SEARCH && state.currentDestination == AxiomDestination.SEARCH) {
+            val leavingSearchToBrowse = state.currentDestination == AxiomDestination.SEARCH &&
+                destination != AxiomDestination.SEARCH &&
+                destination != AxiomDestination.PLAYER &&
+                destination != AxiomDestination.EQUALIZER
+            if (leavingSearchToBrowse) {
                 state.copy(
                     currentDestination = destination,
                     playerReturnDestination = updatedReturn,
@@ -1445,6 +1449,152 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 onComplete(msg)
             }.onFailure { err ->
                 val msg = err.message ?: getApplication<Application>().getString(R.string.drive_restore_error)
+                driveLiveStatus.value = DriveLiveProgress(
+                    isBusy = false,
+                    statusMessage = msg,
+                )
+                onComplete(msg)
+            }
+        }
+    }
+
+    fun createShareableBackupArchive(onReady: (Uri?, String) -> Unit) {
+        if (driveLiveStatus.value.isBusy) return
+        viewModelScope.launch {
+            driveLiveStatus.value = DriveLiveProgress(
+                isBusy = true,
+                statusMessage = getApplication<Application>().getString(R.string.drive_status_preparing),
+            )
+            runCatching {
+                val snapshot = uiState.value
+                driveBackupManager.createShareableBackupZip(
+                    tracks = snapshot.allTracks,
+                    favoriteUris = snapshot.favoriteUris,
+                    compressionEnabled = snapshot.driveBackup.compressionEnabled,
+                    onProgress = { current, total, title ->
+                        driveLiveStatus.value = DriveLiveProgress(
+                            isBusy = true,
+                            statusMessage = title,
+                            progressCurrent = current,
+                            progressTotal = total,
+                        )
+                    },
+                )
+            }.onSuccess { result ->
+                val msg = getApplication<Application>().getString(
+                    R.string.backup_archive_ready,
+                    result.backedUpCount,
+                )
+                updatePreferences {
+                    it.copy(
+                        lastDriveBackupMs = System.currentTimeMillis(),
+                        lastDriveBackupCount = result.backedUpCount,
+                        lastDriveBackupBytes = result.totalArchiveBytes,
+                        lastDriveSavedBytes = result.bytesSaved,
+                    )
+                }
+                driveLiveStatus.value = DriveLiveProgress(
+                    isBusy = false,
+                    statusMessage = msg,
+                )
+                onReady(result.shareUri, msg)
+            }.onFailure { err ->
+                val msg = err.message ?: getApplication<Application>().getString(R.string.backup_archive_error)
+                driveLiveStatus.value = DriveLiveProgress(
+                    isBusy = false,
+                    statusMessage = msg,
+                )
+                onReady(null, msg)
+            }
+        }
+    }
+
+    fun exportBackupArchiveToUri(destinationUri: Uri, onComplete: (String) -> Unit) {
+        if (driveLiveStatus.value.isBusy) return
+        viewModelScope.launch {
+            driveLiveStatus.value = DriveLiveProgress(
+                isBusy = true,
+                statusMessage = getApplication<Application>().getString(R.string.drive_status_preparing),
+            )
+            runCatching {
+                val snapshot = uiState.value
+                driveBackupManager.exportPortableBackupToUri(
+                    destinationUri = destinationUri,
+                    tracks = snapshot.allTracks,
+                    favoriteUris = snapshot.favoriteUris,
+                    compressionEnabled = snapshot.driveBackup.compressionEnabled,
+                    onProgress = { current, total, title ->
+                        driveLiveStatus.value = DriveLiveProgress(
+                            isBusy = true,
+                            statusMessage = title,
+                            progressCurrent = current,
+                            progressTotal = total,
+                        )
+                    },
+                )
+            }.onSuccess { result ->
+                val msg = getApplication<Application>().getString(
+                    R.string.backup_file_saved,
+                    result.backedUpCount,
+                )
+                updatePreferences {
+                    it.copy(
+                        lastDriveBackupMs = System.currentTimeMillis(),
+                        lastDriveBackupCount = result.backedUpCount,
+                        lastDriveBackupBytes = result.totalArchiveBytes,
+                        lastDriveSavedBytes = result.bytesSaved,
+                    )
+                }
+                driveLiveStatus.value = DriveLiveProgress(
+                    isBusy = false,
+                    statusMessage = msg,
+                )
+                onComplete(msg)
+            }.onFailure { err ->
+                val msg = err.message ?: getApplication<Application>().getString(R.string.backup_archive_error)
+                driveLiveStatus.value = DriveLiveProgress(
+                    isBusy = false,
+                    statusMessage = msg,
+                )
+                onComplete(msg)
+            }
+        }
+    }
+
+    fun restoreBackupFromUri(sourceUri: Uri, onComplete: (String) -> Unit) {
+        if (driveLiveStatus.value.isBusy) return
+        viewModelScope.launch {
+            driveLiveStatus.value = DriveLiveProgress(
+                isBusy = true,
+                statusMessage = getApplication<Application>().getString(R.string.backup_file_restoring),
+            )
+            runCatching {
+                val snapshot = uiState.value
+                driveBackupManager.restoreLibraryFromBackupUri(
+                    sourceUri = sourceUri,
+                    existingTracks = snapshot.allTracks,
+                    onProgress = { current, total, title ->
+                        driveLiveStatus.value = DriveLiveProgress(
+                            isBusy = true,
+                            statusMessage = title,
+                            progressCurrent = current,
+                            progressTotal = total,
+                        )
+                    },
+                )
+            }.onSuccess { result ->
+                val msg = getApplication<Application>().getString(
+                    R.string.drive_restore_success,
+                    result.restoredSongsCount,
+                    result.restoredPlaylistsCount,
+                )
+                driveLiveStatus.value = DriveLiveProgress(
+                    isBusy = false,
+                    statusMessage = msg,
+                )
+                onComplete(msg)
+            }.onFailure { err ->
+                val msg = err.message ?: getApplication<Application>().getString(R.string.backup_file_restore_error)
                 driveLiveStatus.value = DriveLiveProgress(
                     isBusy = false,
                     statusMessage = msg,

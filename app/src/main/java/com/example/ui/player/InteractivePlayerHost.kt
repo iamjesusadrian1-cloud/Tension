@@ -19,6 +19,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import com.example.data.lyrics.TrackLyricsData
 import com.example.model.AudioTrack
@@ -62,8 +64,14 @@ fun InteractivePlayerHost(
 
     val coroutineScope = rememberCoroutineScope()
     val expansion = remember { Animatable(if (isPlayerExpanded) 1f else 0f) }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(isPlayerExpanded) {
+        if (isPlayerExpanded) {
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+        }
         val target = if (isPlayerExpanded) 1f else 0f
         if (expansion.targetValue != target || kotlin.math.abs(expansion.value - target) > 0.001f) {
             expansion.animateTo(

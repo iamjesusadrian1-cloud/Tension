@@ -1,5 +1,6 @@
 package com.example.ui.settings
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -126,6 +127,9 @@ fun SettingsScreen(
     onDriveDisconnect: () -> Unit,
     onDriveBackupNow: (String, (String) -> Unit) -> Unit,
     onDriveRestoreNow: (String, (String) -> Unit) -> Unit,
+    onShareBackupWithOtherApp: ((Uri?, String) -> Unit) -> Unit,
+    onExportBackupToUri: (Uri, (String) -> Unit) -> Unit,
+    onRestoreBackupFromUri: (Uri, (String) -> Unit) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -303,6 +307,23 @@ fun SettingsScreen(
                                 },
                                 onStartRestore = { token ->
                                     onDriveRestoreNow(token) { msg ->
+                                        scope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            snackbarHostState.showSnackbar(msg)
+                                        }
+                                    }
+                                },
+                                onShareBackupWithOtherApp = onShareBackupWithOtherApp,
+                                onExportBackupToUri = { uri ->
+                                    onExportBackupToUri(uri) { msg ->
+                                        scope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            snackbarHostState.showSnackbar(msg)
+                                        }
+                                    }
+                                },
+                                onRestoreBackupFromUri = { uri ->
+                                    onRestoreBackupFromUri(uri) { msg ->
                                         scope.launch {
                                             snackbarHostState.currentSnackbarData?.dismiss()
                                             snackbarHostState.showSnackbar(msg)

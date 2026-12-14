@@ -22,7 +22,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ArtistMediaEntity::class,
         CachedMediaTrackEntity::class,
     ],
-    version = 15,
+    version = 18,
     exportSchema = false,
 )
 abstract class AxiomDatabase : RoomDatabase() {
@@ -265,6 +265,30 @@ abstract class AxiomDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "UPDATE artist_media SET bannerBytes = NULL, bannerSourceUrl = NULL, lastAttemptAtMs = 0 WHERE isCustomBanner = 0",
+                )
+            }
+        }
+
+        private val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "UPDATE artist_media SET bannerBytes = NULL, bannerSourceUrl = NULL, lastAttemptAtMs = 0 WHERE isCustomBanner = 0",
+                )
+            }
+        }
+
+        private val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "UPDATE artist_media SET bannerBytes = NULL, bannerSourceUrl = NULL, lastAttemptAtMs = 0 WHERE isCustomBanner = 0",
+                )
+            }
+        }
+
         fun getInstance(context: Context): AxiomDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -287,6 +311,9 @@ abstract class AxiomDatabase : RoomDatabase() {
                         MIGRATION_12_13,
                         MIGRATION_13_14,
                         MIGRATION_14_15,
+                        MIGRATION_15_16,
+                        MIGRATION_16_17,
+                        MIGRATION_17_18,
                     )
                     .build()
                     .also { instance = it }

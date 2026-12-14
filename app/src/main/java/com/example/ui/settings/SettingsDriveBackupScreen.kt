@@ -3,9 +3,12 @@ package com.example.ui.settings
 import android.accounts.Account
 import android.accounts.AccountManager
 import android.app.Activity
+import android.content.ClipData
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.content.MutableContextWrapper
+import android.net.Uri
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -31,6 +35,10 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.SaveAlt
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -103,6 +111,9 @@ fun DriveBackupSubScreen(
     onDisconnect: () -> Unit,
     onStartBackup: (String) -> Unit,
     onStartRestore: (String) -> Unit,
+    onShareBackupWithOtherApp: ((Uri?, String) -> Unit) -> Unit,
+    onExportBackupToUri: (Uri) -> Unit,
+    onRestoreBackupFromUri: (Uri) -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -119,6 +130,22 @@ fun DriveBackupSubScreen(
     }
     var isAuthorizing by remember { mutableStateOf(false) }
     var localErrorMessage by remember { mutableStateOf<String?>(null) }
+
+    val exportDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        if (uri != null) {
+            onExportBackupToUri(uri)
+        }
+    }
+
+    val importDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            onRestoreBackupFromUri(uri)
+        }
+    }
 
     LaunchedEffect(state.connectedEmail) {
         val email = state.connectedEmail?.takeIf { it.contains("@") }
@@ -238,12 +265,12 @@ fun DriveBackupSubScreen(
                         reportAuthFailure(context.getString(R.string.drive_auth_network_error))
                     }
                     is GoogleAuthException -> {
-                        Log.w(TAG, "GoogleAuthUtil auth error: ${err.javaClass.simpleName}", err)
-                        reportAuthFailure(context.getString(R.string.drive_auth_internal_error))
+                        Log.w(TAG, "GoogleAuthUtil auth error: ${err.javaClass.simpleName}: ${err.message}", err)
+                        reportAuthFailure(context.getString(R.string.drive_auth_blocked_fallback))
                     }
                     else -> {
-                        Log.w(TAG, "GoogleAuthUtil unexpected error: ${err.javaClass.simpleName}", err)
-                        reportAuthFailure(context.getString(R.string.drive_auth_internal_error))
+                        Log.w(TAG, "GoogleAuthUtil unexpected error: ${err.javaClass.simpleName}: ${err.message}", err)
+                        reportAuthFailure(context.getString(R.string.drive_auth_blocked_fallback))
                     }
                 }
             }
@@ -526,7 +553,251 @@ fun DriveBackupSubScreen(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // Account connection card
+        // 1) Universal Backup & Restore with Any App (Drive app, MEGA, Telegram, Files, SD)
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                            modifier = Modifier.size(46.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.FolderOpen,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.backup_other_app_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = stringResource(R.string.backup_other_app_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    if (state.isBusy || isAuthorizing) {
+                        Text(
+                            text = if (isAuthorizing) {
+                                stringResource(R.string.drive_auth_connecting)
+                            } else {
+                                state.statusMessage ?: stringResource(R.string.drive_status_preparing)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        if (state.isBusy && state.progressTotal > 0) {
+                            LinearProgressIndicator(
+                                progress = {
+                                    (state.progressCurrent.toFloat() / state.progressTotal.toFloat()).coerceIn(0f, 1f)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                    } else if (!state.statusMessage.isNullOrBlank()) {
+                        Text(
+                            text = state.statusMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            onShareBackupWithOtherApp { shareUri, msg ->
+                                if (shareUri != null) {
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/zip"
+                                        putExtra(Intent.EXTRA_STREAM, shareUri)
+                                        putExtra(Intent.EXTRA_SUBJECT, "SoundDeck Backup")
+                                        clipData = ClipData.newRawUri("SoundDeck Backup", shareUri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    val chooser = Intent.createChooser(
+                                        shareIntent,
+                                        context.getString(R.string.backup_share_chooser_title),
+                                    ).apply {
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    val launched = runCatching {
+                                        context.startActivity(chooser)
+                                    }.isSuccess
+                                    if (!launched) {
+                                        onShowMessage(context.getString(R.string.backup_share_no_app))
+                                    } else {
+                                        onShowMessage(msg)
+                                    }
+                                } else {
+                                    onShowMessage(msg)
+                                }
+                            }
+                        },
+                        enabled = !state.isBusy && !isAuthorizing,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .testTag("backup_share_other_app_button"),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text(stringResource(R.string.backup_action_share_other_app))
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                            exportDocumentLauncher.launch("SoundDeck_Backup_$stamp.zip")
+                        },
+                        enabled = !state.isBusy && !isAuthorizing,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .testTag("backup_export_zip_button"),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SaveAlt,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text(stringResource(R.string.backup_action_save_zip))
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            importDocumentLauncher.launch(
+                                arrayOf(
+                                    "application/zip",
+                                    "application/x-zip-compressed",
+                                    "application/octet-stream",
+                                    "*/*",
+                                ),
+                            )
+                        },
+                        enabled = !state.isBusy && !isAuthorizing,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .testTag("backup_restore_zip_button"),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.UploadFile,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text(stringResource(R.string.backup_action_restore_zip))
+                    }
+                }
+            }
+        }
+
+        // 2) Low-storage compression toggle (applies to ZIP & Drive sync)
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    SettingsSwitchItem(
+                        icon = Icons.Rounded.Compress,
+                        title = stringResource(R.string.drive_compact_title),
+                        subtitle = stringResource(R.string.drive_compact_desc),
+                        checked = state.compressionEnabled,
+                        onCheckedChange = onCompressionChange,
+                        testTag = "drive_compact_switch",
+                    )
+                }
+            }
+        }
+
+        // 3) Last Backup Stats
+        if (state.lastBackupMs != null) {
+            item {
+                val dateText = remember(state.lastBackupMs) {
+                    SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())
+                        .format(Date(state.lastBackupMs))
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.drive_stats_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = stringResource(R.string.drive_stats_songs, state.backedUpSongCount),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            text = stringResource(R.string.drive_stats_used, formatBytes(state.backupBytesUsed)),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            text = stringResource(R.string.drive_stats_saved, formatBytes(state.backupBytesSaved)),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = stringResource(R.string.drive_stats_last, dateText),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4) Optional Direct Google Drive OAuth Sync
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -554,7 +825,7 @@ fun DriveBackupSubScreen(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                             modifier = Modifier.size(46.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -643,12 +914,12 @@ fun DriveBackupSubScreen(
                     }
 
                     if (!state.isConnected) {
-                        Button(
+                        OutlinedButton(
                             onClick = { requestDriveAuthorization(PendingDriveAction.CONNECT_ONLY) },
                             enabled = !state.isBusy && !isAuthorizing,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("drive_connect_button"),
                             shape = RoundedCornerShape(14.dp),
                         ) {
@@ -656,7 +927,6 @@ fun DriveBackupSubScreen(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary,
                                 )
                                 Spacer(modifier = Modifier.size(8.dp))
                                 Text(stringResource(R.string.drive_auth_connecting))
@@ -664,157 +934,42 @@ fun DriveBackupSubScreen(
                                 Text(stringResource(R.string.drive_connect_button))
                             }
                         }
-                    }
-                }
-            }
-        }
-
-        // Low-storage compression toggle
-        item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    SettingsSwitchItem(
-                        icon = Icons.Rounded.Compress,
-                        title = stringResource(R.string.drive_compact_title),
-                        subtitle = stringResource(R.string.drive_compact_desc),
-                        checked = state.compressionEnabled,
-                        onCheckedChange = onCompressionChange,
-                        testTag = "drive_compact_switch",
-                    )
-                }
-            }
-        }
-
-        // Backup & Restore buttons + progress
-        item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    if (state.isBusy || isAuthorizing) {
-                        Text(
-                            text = if (isAuthorizing) {
-                                stringResource(R.string.drive_auth_connecting)
-                            } else {
-                                state.statusMessage ?: stringResource(R.string.drive_status_preparing)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        if (state.isBusy && state.progressTotal > 0) {
-                            LinearProgressIndicator(
-                                progress = {
-                                    (state.progressCurrent.toFloat() / state.progressTotal.toFloat()).coerceIn(0f, 1f)
-                                },
-                                modifier = Modifier.fillMaxWidth(),
+                    } else {
+                        Button(
+                            onClick = { requestDriveAuthorization(PendingDriveAction.BACKUP) },
+                            enabled = !state.isBusy && !isAuthorizing,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 50.dp)
+                                .testTag("drive_backup_now_button"),
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CloudUpload,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
                             )
-                        } else {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text(stringResource(R.string.drive_action_backup))
                         }
-                    } else if (!state.statusMessage.isNullOrBlank()) {
-                        Text(
-                            text = state.statusMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
 
-                    Button(
-                        onClick = { requestDriveAuthorization(PendingDriveAction.BACKUP) },
-                        enabled = !state.isBusy && !isAuthorizing,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .testTag("drive_backup_now_button"),
-                        shape = RoundedCornerShape(14.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CloudUpload,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.size(8.dp))
-                        Text(stringResource(R.string.drive_action_backup))
-                    }
-
-                    OutlinedButton(
-                        onClick = { requestDriveAuthorization(PendingDriveAction.RESTORE) },
-                        enabled = !state.isBusy && !isAuthorizing,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .testTag("drive_restore_now_button"),
-                        shape = RoundedCornerShape(14.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CloudDownload,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.size(8.dp))
-                        Text(stringResource(R.string.drive_action_restore))
-                    }
-                }
-            }
-        }
-
-        // Last Backup Stats
-        if (state.lastBackupMs != null) {
-            item {
-                val dateText = remember(state.lastBackupMs) {
-                    SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())
-                        .format(Date(state.lastBackupMs))
-                }
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.drive_stats_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(
-                            text = stringResource(R.string.drive_stats_songs, state.backedUpSongCount),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            text = stringResource(R.string.drive_stats_used, formatBytes(state.backupBytesUsed)),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            text = stringResource(R.string.drive_stats_saved, formatBytes(state.backupBytesSaved)),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(
-                            text = stringResource(R.string.drive_stats_last, dateText),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        OutlinedButton(
+                            onClick = { requestDriveAuthorization(PendingDriveAction.RESTORE) },
+                            enabled = !state.isBusy && !isAuthorizing,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 50.dp)
+                                .testTag("drive_restore_now_button"),
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CloudDownload,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text(stringResource(R.string.drive_action_restore))
+                        }
                     }
                 }
             }

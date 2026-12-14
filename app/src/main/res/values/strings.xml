@@ -146,9 +146,9 @@
     <string name="artist_edit_pick_banner">Elegir banner de tu galería</string>
     <string name="artist_edit_pick_banner_desc">Selecciona cualquier imagen propia para el fondo</string>
     <string name="artist_edit_search_online">Buscar foto y banner en internet</string>
-    <string name="artist_edit_search_online_desc">Descarga rostro del artista y banner de Pinterest (máx. 10 MB)</string>
+    <string name="artist_edit_search_online_desc">Descarga rostro del artista y foto horizontal para banner (máx. 10 MB)</string>
     <string name="artist_edit_search_as">Buscar como</string>
-    <string name="artist_edit_search_as_desc">Da una pista para encontrar el banner correcto (ej. banda de rock)</string>
+    <string name="artist_edit_search_as_desc">Da una pista para encontrar la foto horizontal correcta (ej. banda de rock)</string>
     <string name="artist_edit_search_as_current_desc">Pista actual: \"%1$s\"</string>
     <string name="artist_search_as_dialog_title">Buscar banner como</string>
     <string name="artist_search_as_dialog_body">Escribe una pista sobre %1$s para acercar la búsqueda y evitar resultados de otro tema o grupo.</string>
@@ -156,7 +156,7 @@
     <string name="artist_search_as_placeholder">Ej. %1$s banda de rock</string>
     <string name="artist_search_as_confirm">Buscar</string>
     <string name="artist_edit_restore_banner">Restaurar banner automático</string>
-    <string name="artist_edit_restore_banner_desc">Volver a buscar un banner del artista en Pinterest</string>
+    <string name="artist_edit_restore_banner_desc">Volver a buscar una foto horizontal automática del artista</string>
     <string name="artist_edit_delete_banner">Borrar banner</string>
     <string name="artist_edit_delete_banner_desc">Quitar el banner actual; si buscas en internet se elegirá otro distinto</string>
     <string name="msg_artist_banner_saved">Banner personalizado guardado para %1$s.</string>
@@ -205,7 +205,7 @@
     <string name="settings_item_notifications">Notificaciones</string>
     <string name="settings_item_sleep_timer">Temporizador para dormir</string>
     <string name="settings_item_drive">Respaldar y cargar canciones</string>
-    <string name="settings_item_drive_sub">Google Drive · Copia compacta</string>
+    <string name="settings_item_drive_sub">Otra app, archivo ZIP o Google Drive</string>
     <string name="settings_files_count">%1$d archivos</string>
     <string name="settings_single_file_count">1 archivo</string>
     <string name="settings_custom_theme_name">Color personalizado</string>
@@ -296,22 +296,35 @@
     <string name="sleep_opt_song_end_title">Esperar fin de la canción</string>
     <string name="sleep_opt_song_end_desc">Completa la pista actual cuando el temporizador llegue a cero.</string>
 
-    <!-- Google Drive Backup -->
-    <string name="drive_connect_title">Cuenta de Google Drive</string>
-    <string name="drive_not_connected">Sin cuenta vinculada</string>
+    <!-- Backup & Google Drive -->
+    <string name="backup_other_app_title">Respaldar con otra app o archivo</string>
+    <string name="backup_other_app_desc">Empaqueta tus canciones, playlists, favoritas y letras en un archivo .zip para subirlo a la app de Google Drive, MEGA, Telegram o guardarlo en tu teléfono.</string>
+    <string name="backup_action_share_other_app">Enviar a Drive u otra app</string>
+    <string name="backup_action_save_zip">Guardar archivo (.zip)</string>
+    <string name="backup_action_restore_zip">Restaurar desde archivo o app</string>
+    <string name="backup_share_chooser_title">Guardar o enviar respaldo con…</string>
+    <string name="backup_share_no_app">No se encontró otra app para recibir el archivo. Usa \"Guardar archivo (.zip)\".</string>
+    <string name="backup_archive_ready">Respaldo listo (%1$d canción(es)). Elige la app para guardarlo.</string>
+    <string name="backup_archive_error">No se pudo generar el archivo de respaldo.</string>
+    <string name="backup_file_saved">Copia guardada: %1$d canción(es) respaldada(s).</string>
+    <string name="backup_file_restoring">Leyendo respaldo y restaurando canciones…</string>
+    <string name="backup_file_restore_error">No se pudo restaurar el archivo de respaldo.</string>
+
+    <string name="drive_connect_title">Sincronización directa (Google Drive)</string>
+    <string name="drive_not_connected">Opcional · Sin cuenta vinculada</string>
     <string name="drive_connect_button">Conectar Google Drive</string>
     <string name="drive_disconnect_button">Desconectar</string>
-    <string name="drive_compact_title">Modo Ultra-Compacto (Ahorro Drive)</string>
-    <string name="drive_compact_desc">Comprime canciones, omite duplicados por hash SHA-256 y empaqueta listas/letras en GZIP para consumir el mínimo espacio en tu Drive.</string>
-    <string name="drive_action_backup">Respaldar canciones ahora</string>
-    <string name="drive_action_restore">Cargar respaldo desde Drive</string>
+    <string name="drive_compact_title">Modo Ultra-Compacto (Ahorro de espacio)</string>
+    <string name="drive_compact_desc">Comprime canciones, omite duplicados por hash SHA-256 y empaqueta listas/letras para ocupar el mínimo espacio posible.</string>
+    <string name="drive_action_backup">Respaldar en Drive directo</string>
+    <string name="drive_action_restore">Cargar desde Drive directo</string>
     <string name="drive_stats_title">Resumen de copia de seguridad</string>
     <string name="drive_stats_songs">Canciones respaldadas: %1$d</string>
-    <string name="drive_stats_used">Espacio usado en Drive: %1$s</string>
+    <string name="drive_stats_used">Tamaño del respaldo: %1$s</string>
     <string name="drive_stats_saved">Espacio ahorrado: %1$s</string>
     <string name="drive_stats_last">Último respaldo: %1$s</string>
     <string name="drive_status_connected">Google Drive vinculado correctamente.</string>
-    <string name="drive_status_preparing">Analizando y comprimiendo canciones…</string>
+    <string name="drive_status_preparing">Analizando y empaquetando canciones…</string>
     <string name="drive_status_restoring">Descargando respaldo desde Google Drive…</string>
     <string name="drive_backup_success">Respaldo completo: %1$d canción(es) guardada(s) en Drive.</string>
     <string name="drive_backup_error">No se pudo completar el respaldo en Google Drive.</string>
@@ -320,11 +333,12 @@
     <string name="drive_auth_error">Inicia sesión con una cuenta de Google en el dispositivo para usar Google Drive.</string>
     <string name="drive_auth_cancelled">Autorización cancelada. Selecciona una cuenta de Google para continuar.</string>
     <string name="drive_auth_connecting">Conectando con tu cuenta de Google…</string>
-    <string name="drive_auth_failed_code">No se pudo autorizar Google Drive (código %1$d). Intenta volver a conectar tu cuenta.</string>
-    <string name="drive_play_services_unavailable">Google Play Services no está disponible o necesita actualizarse para conectar Google Drive.</string>
+    <string name="drive_auth_failed_code">No se pudo autorizar Google Drive directo (código %1$d). Puedes usar \"Enviar a Drive u otra app\" arriba.</string>
+    <string name="drive_play_services_unavailable">Google Play Services no está disponible o necesita actualizarse. Usa \"Enviar a Drive u otra app\" arriba.</string>
     <string name="drive_auth_network_error">Sin conexión a internet para autenticar tu cuenta de Google.</string>
-    <string name="drive_auth_internal_error">Error interno de Google Play Services (código 8). Verifica tu cuenta de Google o actualiza Google Play Services.</string>
-    <string name="drive_auth_config_error">Error de configuración de Google Sign-In (código 10). Vuelve a intentar o revisa la configuración OAuth.</string>
+    <string name="drive_auth_internal_error">Google Play Services rechazó el acceso directo (código 8). Usa \"Enviar a Drive u otra app\" arriba para subir tu respaldo a Google Drive sin errores.</string>
+    <string name="drive_auth_config_error">Esta compilación no tiene acceso OAuth directo (código 10). Usa \"Enviar a Drive u otra app\" arriba para guardar en Drive o cualquier otra app.</string>
+    <string name="drive_auth_blocked_fallback">No se pudo completar el acceso directo con Google Play Services. Usa \"Enviar a Drive u otra app\" arriba para guardar en Google Drive o cualquier app.</string>
 
     <!-- Queue ("Fila") Overlay -->
     <string name="queue_title">Fila</string>

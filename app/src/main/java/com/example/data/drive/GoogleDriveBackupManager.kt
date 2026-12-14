@@ -35,6 +35,12 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 
+import androidx.core.content.FileProvider
+import java.io.BufferedOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
 data class DriveBackupResult(
     val email: String?,
     val backedUpCount: Int,
@@ -49,6 +55,14 @@ data class DriveRestoreResult(
     val restoredLyricsCount: Int,
 )
 
+data class PortableBackupResult(
+    val archiveFile: File?,
+    val shareUri: Uri?,
+    val backedUpCount: Int,
+    val totalArchiveBytes: Long,
+    val bytesSaved: Long,
+)
+
 class GoogleDriveBackupManager(
     private val context: Context,
     private val repository: AudioLibraryRepository,
@@ -61,8 +75,10 @@ class GoogleDriveBackupManager(
             .build()
     }
 
-    private val backupFolderName = "Axiom Player Backup"
+    private val backupFolderName = "SoundDeck Backup"
+    private val legacyBackupFolderName = "Axiom Player Backup"
     private val manifestFileName = "axiom_library_manifest.json.gz"
+    private val portableManifestFileName = "sounddeck_manifest.json"
 
     suspend fun fetchAccountEmail(accessToken: String): String? = withContext(Dispatchers.IO) {
         val fromUserInfo = runCatching {
@@ -180,60 +196,11 @@ class GoogleDriveBackupManager(
                 sourceFile.delete()
             }
 
-            // Add playlists, favorites, and lyrics into GZIP-compressed manifest
-            val playlistsSnapshot = repository.getAllPlaylistsSnapshot()
-            val playlistsJson = JSONArray()
-            playlistsSnapshot.forEach { (summary, plTracks) ->
-                val pObj = JSONObject().apply {
-                    put("name", summary.name)
-                    val trackTitles = JSONArray()
-                    plTracks.forEach { t ->
-                        trackTitles.put(
-                            JSONObject().apply {
-                                put("title", t.title)
-                                put("artist", t.artist)
-                            },
-                        )
-                    }
-                    put("tracks", trackTitles)
-                }
-                playlistsJson.put(pObj)
-            }
-
-            val favoriteTitlesJson = JSONArray()
-            realTracks.filter { it.contentUri in favoriteUris }.forEach { fav ->
-                favoriteTitlesJson.put(
-                    JSONObject().apply {
-                        put("title", fav.title)
-                        put("artist", fav.artist)
-                    },
-                )
-            }
-
-            val lyricsSnapshot = repository.getAllSavedLyricsSnapshot()
-            val trackByUri = realTracks.associateBy { it.contentUri }
-            val lyricsJson = JSONArray()
-            lyricsSnapshot.forEach { lyr ->
-                val tr = trackByUri[lyr.contentUri] ?: return@forEach
-                if (lyr.rawLyrics.isNotBlank()) {
-                    lyricsJson.put(
-                        JSONObject().apply {
-                            put("title", tr.title)
-                            put("artist", tr.artist)
-                            put("rawLyrics", lyr.rawLyrics)
-                        },
-                    )
-                }
-            }
-
-            val manifestJson = JSONObject().apply {
-                put("version", 1)
-                put("updatedAtMs", System.currentTimeMillis())
-                put("songs", updatedSongsArray)
-                put("playlists", playlistsJson)
-                put("favorites", favoriteTitlesJson)
-                put("lyrics", lyricsJson)
-            }
+            val manifestJson = buildLibraryManifestJson(
+                tracks = realTracks,
+                favoriteUris = favoriteUris,
+                songsArray = updatedSongsArray,
+            )
 
             val gzipBytes = gzipString(manifestJson.toString())
             totalDriveBytes += gzipBytes.size
@@ -252,13 +219,415 @@ class GoogleDriveBackupManager(
         }
     }
 
+    suspend fun createShareableBackupZip(
+        tracks: List<AudioTrack>,
+        favoriteUris: Set<String>,
+        compressionEnabled: Boolean,
+        onProgress: (current: Int, total: Int, trackTitle: String) -> Unit,
+    ): PortableBackupResult = withContext(Dispatchers.IO) {
+        val shareDir = File(context.cacheDir, "shared_backups").apply { mkdirs() }
+        // Keep only the latest archive to prevent cache bloat
+        shareDir.listFiles()?.forEach { old -> runCatching { old.delete() } }
+
+        val timestamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+        val zipFile = File(shareDir, "SoundDeck_Backup_$timestamp.zip")
+        val stats = writePortableBackupZip(
+            tracks = tracks,
+            favoriteUris = favoriteUris,
+            compressionEnabled = compressionEnabled,
+            targetZipFile = zipFile,
+            onProgress = onProgress,
+        )
+        val authority = "${context.packageName}.fileprovider"
+        val shareUri = FileProvider.getUriForFile(context, authority, zipFile)
+        stats.copy(archiveFile = zipFile, shareUri = shareUri)
+    }
+
+    suspend fun exportPortableBackupToUri(
+        destinationUri: Uri,
+        tracks: List<AudioTrack>,
+        favoriteUris: Set<String>,
+        compressionEnabled: Boolean,
+        onProgress: (current: Int, total: Int, trackTitle: String) -> Unit,
+    ): PortableBackupResult = withContext(Dispatchers.IO) {
+        val workDir = File(context.cacheDir, "portable_export_tmp").apply { mkdirs() }
+        val tempZip = File(workDir, "sounddeck_export.zip")
+        try {
+            val stats = writePortableBackupZip(
+                tracks = tracks,
+                favoriteUris = favoriteUris,
+                compressionEnabled = compressionEnabled,
+                targetZipFile = tempZip,
+                onProgress = onProgress,
+            )
+            onProgress(tracks.size, tracks.size, "Guardando archivo de respaldo…")
+            context.contentResolver.openOutputStream(destinationUri)?.use { out ->
+                FileInputStream(tempZip).use { input ->
+                    input.copyTo(out, 32_768)
+                }
+            } ?: throw IllegalStateException("No se pudo escribir en la ubicación seleccionada.")
+            stats.copy(archiveFile = null, shareUri = destinationUri)
+        } finally {
+            workDir.deleteRecursively()
+        }
+    }
+
+    suspend fun restoreLibraryFromBackupUri(
+        sourceUri: Uri,
+        existingTracks: List<AudioTrack>,
+        onProgress: (current: Int, total: Int, trackTitle: String) -> Unit,
+    ): DriveRestoreResult = withContext(Dispatchers.IO) {
+        val workDir = File(context.cacheDir, "portable_restore_tmp_${System.currentTimeMillis()}").apply { mkdirs() }
+        val extractDir = File(workDir, "extracted").apply { mkdirs() }
+        val extractCanonicalRoot = extractDir.canonicalPath + File.separator
+        try {
+            onProgress(0, 0, "Leyendo archivo de respaldo…")
+            var extractedAny = false
+            context.contentResolver.openInputStream(sourceUri)?.use { rawInput ->
+                ZipInputStream(rawInput).use { zis ->
+                    var entry = zis.nextEntry
+                    while (entry != null) {
+                        if (!entry.isDirectory) {
+                            val cleanName = entry.name.replace('\\', '/').trimStart('/')
+                            val outFile = File(extractDir, cleanName)
+                            if (outFile.canonicalPath.startsWith(extractCanonicalRoot)) {
+                                outFile.parentFile?.mkdirs()
+                                FileOutputStream(outFile).use { fos ->
+                                    zis.copyTo(fos, 32_768)
+                                }
+                                extractedAny = true
+                            }
+                        }
+                        zis.closeEntry()
+                        entry = zis.nextEntry
+                    }
+                }
+            } ?: throw IllegalStateException("No se pudo abrir el archivo de respaldo seleccionado.")
+
+            if (!extractedAny) {
+                throw IllegalStateException("El archivo seleccionado no es un respaldo válido de SoundDeck.")
+            }
+
+            val manifestJson = run {
+                val plainFile = File(extractDir, portableManifestFileName)
+                val gzipFile = File(extractDir, manifestFileName)
+                when {
+                    plainFile.exists() -> JSONObject(plainFile.readText(Charsets.UTF_8))
+                    gzipFile.exists() -> JSONObject(gunzipBytes(gzipFile.readBytes()))
+                    else -> throw IllegalStateException("El respaldo no contiene el índice de SoundDeck.")
+                }
+            }
+
+            val songsArray = manifestJson.optJSONArray("songs") ?: JSONArray()
+            val restoredDir = File(context.filesDir, "drive_restored").apply { mkdirs() }
+            val existingKeys = existingTracks
+                .map { "${it.title.lowercase()}|${it.artist.lowercase()}" }
+                .toMutableSet()
+            val restoredByTitleArtist = mutableMapOf<String, AudioTrack>()
+            existingTracks.forEach { tr ->
+                restoredByTitleArtist["${tr.title.lowercase()}|${tr.artist.lowercase()}"] = tr
+            }
+
+            var restoredSongs = 0
+            for (i in 0 until songsArray.length()) {
+                val obj = songsArray.optJSONObject(i) ?: continue
+                val title = obj.optString("title", "Audio")
+                val artist = obj.optString("artist", "Artista desconocido")
+                val album = obj.optString("album", "Respaldo SoundDeck")
+                val durationMs = obj.optLong("durationMs", 0L)
+                val zipEntryName = obj.optString("zipEntry").ifBlank { obj.optString("fileName") }
+                onProgress(i + 1, songsArray.length(), title)
+
+                val key = "${title.lowercase()}|${artist.lowercase()}"
+                if (key in existingKeys || zipEntryName.isBlank()) {
+                    continue
+                }
+
+                val extractedFile = File(extractDir, zipEntryName.replace('\\', '/').trimStart('/'))
+                if (!extractedFile.canonicalPath.startsWith(extractCanonicalRoot) ||
+                    !extractedFile.exists() ||
+                    extractedFile.length() == 0L
+                ) {
+                    continue
+                }
+
+                val safeExt = extractedFile.extension.ifBlank { "m4a" }
+                val persistentFile = File(
+                    restoredDir,
+                    "restored_${System.currentTimeMillis()}_$i.$safeExt",
+                )
+                extractedFile.copyTo(persistentFile, overwrite = true)
+
+                val registered = repository.registerRestoredAudioFile(
+                    file = persistentFile,
+                    fallbackTitle = title,
+                    fallbackArtist = artist,
+                    fallbackAlbum = album,
+                    fallbackDurationMs = durationMs,
+                )
+                existingKeys.add(key)
+                restoredByTitleArtist[key] = registered
+                restoredSongs++
+            }
+
+            restoreMetadataFromManifest(
+                manifest = manifestJson,
+                restoredSongs = restoredSongs,
+                restoredByTitleArtist = restoredByTitleArtist,
+            )
+        } finally {
+            workDir.deleteRecursively()
+        }
+    }
+
+    private suspend fun writePortableBackupZip(
+        tracks: List<AudioTrack>,
+        favoriteUris: Set<String>,
+        compressionEnabled: Boolean,
+        targetZipFile: File,
+        onProgress: (current: Int, total: Int, trackTitle: String) -> Unit,
+    ): PortableBackupResult {
+        val workDir = File(context.cacheDir, "portable_pack_tmp_${System.currentTimeMillis()}").apply { mkdirs() }
+        val songsArray = JSONArray()
+        val seenHashes = mutableMapOf<String, String>()
+        var totalOriginalBytes = 0L
+
+        try {
+            if (tracks.isEmpty()) {
+                onProgress(0, 0, "Empaquetando listas y letras…")
+            }
+            ZipOutputStream(BufferedOutputStream(FileOutputStream(targetZipFile))).use { zos ->
+                zos.setLevel(if (compressionEnabled) 9 else 1)
+
+                tracks.forEachIndexed { index, track ->
+                    onProgress(index + 1, tracks.size, track.title)
+                    val sourceFile = copyTrackUriToTempFile(track, workDir, index) ?: return@forEachIndexed
+                    val rawBytes = sourceFile.length().coerceAtLeast(1L)
+                    totalOriginalBytes += rawBytes
+
+                    val sha256 = computeSha256(sourceFile)
+                    val existingEntry = seenHashes[sha256]
+                    val entryName: String
+                    val packedBytes: Long
+
+                    if (existingEntry != null) {
+                        entryName = existingEntry
+                        packedBytes = 0L
+                    } else {
+                        val prepared = preparePortableAudioEntry(
+                            sourceFile = sourceFile,
+                            track = track,
+                            compressionEnabled = compressionEnabled,
+                            workDir = workDir,
+                            index = index,
+                        )
+                        entryName = "audio/${prepared.uploadFileName}"
+                        packedBytes = prepared.file.length().coerceAtLeast(1L)
+                        seenHashes[sha256] = entryName
+
+                        zos.putNextEntry(ZipEntry(entryName))
+                        FileInputStream(prepared.file).use { fis ->
+                            fis.copyTo(zos, 32_768)
+                        }
+                        zos.closeEntry()
+
+                        if (prepared.file != sourceFile) {
+                            prepared.file.delete()
+                        }
+                    }
+                    sourceFile.delete()
+
+                    songsArray.put(
+                        JSONObject().apply {
+                            put("sha256", sha256)
+                            put("zipEntry", entryName)
+                            put("title", track.title)
+                            put("artist", track.artist)
+                            put("album", track.album)
+                            put("durationMs", track.durationMs)
+                            put("originalBytes", rawBytes)
+                            put("compressedBytes", packedBytes)
+                        },
+                    )
+                }
+
+                val manifestJson = buildLibraryManifestJson(
+                    tracks = tracks,
+                    favoriteUris = favoriteUris,
+                    songsArray = songsArray,
+                )
+                val manifestBytes = manifestJson.toString().toByteArray(Charsets.UTF_8)
+                zos.putNextEntry(ZipEntry(portableManifestFileName))
+                zos.write(manifestBytes)
+                zos.closeEntry()
+            }
+
+            val archiveBytes = targetZipFile.length().coerceAtLeast(0L)
+            val savedBytes = (totalOriginalBytes - archiveBytes).coerceAtLeast(0L)
+            return PortableBackupResult(
+                archiveFile = targetZipFile,
+                shareUri = null,
+                backedUpCount = songsArray.length(),
+                totalArchiveBytes = archiveBytes,
+                bytesSaved = savedBytes,
+            )
+        } finally {
+            workDir.deleteRecursively()
+        }
+    }
+
+    private fun preparePortableAudioEntry(
+        sourceFile: File,
+        track: AudioTrack,
+        compressionEnabled: Boolean,
+        workDir: File,
+        index: Int,
+    ): PreparedUpload {
+        val baseSafe = track.title.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(32).ifBlank { "audio" }
+        val ext = sourceFile.extension.lowercase().ifBlank { "mp3" }
+        if (compressionEnabled && sourceFile.length() > 1_200_000L) {
+            val aacCandidate = File(workDir, "${index}_${baseSafe}_compact.m4a")
+            val aacOk = transcodeToCompactAac(sourceFile, aacCandidate)
+            if (aacOk && aacCandidate.exists() && aacCandidate.length() in 10_000L until (sourceFile.length() * 92L / 100L)) {
+                return PreparedUpload(
+                    file = aacCandidate,
+                    uploadFileName = "${index}_${baseSafe}.m4a",
+                    mimeType = "audio/mp4",
+                    isZipWrapped = false,
+                )
+            } else {
+                aacCandidate.delete()
+            }
+        }
+        return PreparedUpload(
+            file = sourceFile,
+            uploadFileName = "${index}_${baseSafe}.$ext",
+            mimeType = "audio/mpeg",
+            isZipWrapped = false,
+        )
+    }
+
+    private suspend fun buildLibraryManifestJson(
+        tracks: List<AudioTrack>,
+        favoriteUris: Set<String>,
+        songsArray: JSONArray,
+    ): JSONObject {
+        val playlistsSnapshot = repository.getAllPlaylistsSnapshot()
+        val playlistsJson = JSONArray()
+        playlistsSnapshot.forEach { (summary, plTracks) ->
+            val pObj = JSONObject().apply {
+                put("name", summary.name)
+                val trackTitles = JSONArray()
+                plTracks.forEach { t ->
+                    trackTitles.put(
+                        JSONObject().apply {
+                            put("title", t.title)
+                            put("artist", t.artist)
+                        },
+                    )
+                }
+                put("tracks", trackTitles)
+            }
+            playlistsJson.put(pObj)
+        }
+
+        val favoriteTitlesJson = JSONArray()
+        tracks.filter { it.contentUri in favoriteUris }.forEach { fav ->
+            favoriteTitlesJson.put(
+                JSONObject().apply {
+                    put("title", fav.title)
+                    put("artist", fav.artist)
+                },
+            )
+        }
+
+        val lyricsSnapshot = repository.getAllSavedLyricsSnapshot()
+        val trackByUri = tracks.associateBy { it.contentUri }
+        val lyricsJson = JSONArray()
+        lyricsSnapshot.forEach { lyr ->
+            val tr = trackByUri[lyr.contentUri] ?: return@forEach
+            if (lyr.rawLyrics.isNotBlank()) {
+                lyricsJson.put(
+                    JSONObject().apply {
+                        put("title", tr.title)
+                        put("artist", tr.artist)
+                        put("rawLyrics", lyr.rawLyrics)
+                    },
+                )
+            }
+        }
+
+        return JSONObject().apply {
+            put("app", "SoundDeck")
+            put("version", 2)
+            put("updatedAtMs", System.currentTimeMillis())
+            put("songs", songsArray)
+            put("playlists", playlistsJson)
+            put("favorites", favoriteTitlesJson)
+            put("lyrics", lyricsJson)
+        }
+    }
+
+    private suspend fun restoreMetadataFromManifest(
+        manifest: JSONObject,
+        restoredSongs: Int,
+        restoredByTitleArtist: MutableMap<String, AudioTrack>,
+    ): DriveRestoreResult {
+        val favsArray = manifest.optJSONArray("favorites") ?: JSONArray()
+        for (i in 0 until favsArray.length()) {
+            val obj = favsArray.optJSONObject(i) ?: continue
+            val key = "${obj.optString("title").lowercase()}|${obj.optString("artist").lowercase()}"
+            val matched = restoredByTitleArtist[key] ?: continue
+            repository.setFavorite(matched.contentUri, true)
+        }
+
+        var restoredLyrics = 0
+        val lyricsArray = manifest.optJSONArray("lyrics") ?: JSONArray()
+        for (i in 0 until lyricsArray.length()) {
+            val obj = lyricsArray.optJSONObject(i) ?: continue
+            val key = "${obj.optString("title").lowercase()}|${obj.optString("artist").lowercase()}"
+            val raw = obj.optString("rawLyrics")
+            val matched = restoredByTitleArtist[key] ?: continue
+            if (raw.isNotBlank()) {
+                repository.saveTrackLyrics(matched.contentUri, raw)
+                restoredLyrics++
+            }
+        }
+
+        var restoredPlaylists = 0
+        val existingPlaylistNames = repository.getAllPlaylistsSnapshot().map { it.first.name.lowercase() }.toSet()
+        val playlistsArray = manifest.optJSONArray("playlists") ?: JSONArray()
+        for (i in 0 until playlistsArray.length()) {
+            val pObj = playlistsArray.optJSONObject(i) ?: continue
+            val name = pObj.optString("name").trim()
+            if (name.isEmpty() || name.lowercase() in existingPlaylistNames) continue
+            val newId = repository.createPlaylist(name)
+            if (newId > 0L) {
+                restoredPlaylists++
+                val plTracks = pObj.optJSONArray("tracks") ?: JSONArray()
+                for (j in 0 until plTracks.length()) {
+                    val tObj = plTracks.optJSONObject(j) ?: continue
+                    val key = "${tObj.optString("title").lowercase()}|${tObj.optString("artist").lowercase()}"
+                    val matched = restoredByTitleArtist[key] ?: continue
+                    repository.addTrackToPlaylist(newId, matched)
+                }
+            }
+        }
+
+        return DriveRestoreResult(
+            restoredSongsCount = restoredSongs,
+            restoredPlaylistsCount = restoredPlaylists,
+            restoredLyricsCount = restoredLyrics,
+        )
+    }
+
     suspend fun restoreLibraryFromDrive(
         accessToken: String,
         existingTracks: List<AudioTrack>,
         onProgress: (current: Int, total: Int, trackTitle: String) -> Unit,
     ): DriveRestoreResult = withContext(Dispatchers.IO) {
         val folderId = findBackupFolder(accessToken)
-            ?: throw IllegalStateException("No se encontró ninguna copia de seguridad de Axiom Player en Google Drive.")
+            ?: throw IllegalStateException("No se encontró ninguna copia de seguridad de SoundDeck en Google Drive.")
         val manifest = downloadManifestJson(accessToken, folderId)
             ?: throw IllegalStateException("No se encontró el archivo de respaldo en Google Drive.")
 
@@ -317,54 +686,10 @@ class GoogleDriveBackupManager(
             restoredSongs++
         }
 
-        // Restore favorites
-        val favsArray = manifest.optJSONArray("favorites") ?: JSONArray()
-        for (i in 0 until favsArray.length()) {
-            val obj = favsArray.optJSONObject(i) ?: continue
-            val key = "${obj.optString("title").lowercase()}|${obj.optString("artist").lowercase()}"
-            val matched = restoredByTitleArtist[key] ?: continue
-            repository.setFavorite(matched.contentUri, true)
-        }
-
-        // Restore lyrics
-        var restoredLyrics = 0
-        val lyricsArray = manifest.optJSONArray("lyrics") ?: JSONArray()
-        for (i in 0 until lyricsArray.length()) {
-            val obj = lyricsArray.optJSONObject(i) ?: continue
-            val key = "${obj.optString("title").lowercase()}|${obj.optString("artist").lowercase()}"
-            val raw = obj.optString("rawLyrics")
-            val matched = restoredByTitleArtist[key] ?: continue
-            if (raw.isNotBlank()) {
-                repository.saveTrackLyrics(matched.contentUri, raw)
-                restoredLyrics++
-            }
-        }
-
-        // Restore playlists
-        var restoredPlaylists = 0
-        val existingPlaylistNames = repository.getAllPlaylistsSnapshot().map { it.first.name.lowercase() }.toSet()
-        val playlistsArray = manifest.optJSONArray("playlists") ?: JSONArray()
-        for (i in 0 until playlistsArray.length()) {
-            val pObj = playlistsArray.optJSONObject(i) ?: continue
-            val name = pObj.optString("name").trim()
-            if (name.isEmpty() || name.lowercase() in existingPlaylistNames) continue
-            val newId = repository.createPlaylist(name)
-            if (newId > 0L) {
-                restoredPlaylists++
-                val plTracks = pObj.optJSONArray("tracks") ?: JSONArray()
-                for (j in 0 until plTracks.length()) {
-                    val tObj = plTracks.optJSONObject(j) ?: continue
-                    val key = "${tObj.optString("title").lowercase()}|${tObj.optString("artist").lowercase()}"
-                    val matched = restoredByTitleArtist[key] ?: continue
-                    repository.addTrackToPlaylist(newId, matched)
-                }
-            }
-        }
-
-        DriveRestoreResult(
-            restoredSongsCount = restoredSongs,
-            restoredPlaylistsCount = restoredPlaylists,
-            restoredLyricsCount = restoredLyrics,
+        restoreMetadataFromManifest(
+            manifest = manifest,
+            restoredSongs = restoredSongs,
+            restoredByTitleArtist = restoredByTitleArtist,
         )
     }
 
@@ -600,8 +925,8 @@ class GoogleDriveBackupManager(
         }
     }
 
-    private fun findBackupFolder(accessToken: String): String? {
-        val query = "name='$backupFolderName' and mimeType='application/vnd.google-apps.folder' and trashed=false"
+    private fun findBackupFolderByName(accessToken: String, folderName: String): String? {
+        val query = "name='$folderName' and mimeType='application/vnd.google-apps.folder' and trashed=false"
         val encodedQ = URLEncoder.encode(query, "UTF-8")
         val req = Request.Builder()
             .url("https://www.googleapis.com/drive/v3/files?q=$encodedQ&fields=files(id,name)")
@@ -616,6 +941,11 @@ class GoogleDriveBackupManager(
             val files = json.optJSONArray("files") ?: return null
             return files.optJSONObject(0)?.optString("id")?.takeIf { it.isNotBlank() }
         }
+    }
+
+    private fun findBackupFolder(accessToken: String): String? {
+        return findBackupFolderByName(accessToken, backupFolderName)
+            ?: findBackupFolderByName(accessToken, legacyBackupFolderName)
     }
 
     private fun findOrCreateBackupFolder(accessToken: String): String {

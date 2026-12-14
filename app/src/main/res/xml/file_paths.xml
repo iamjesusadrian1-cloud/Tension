@@ -3,6 +3,9 @@
     <cache-path
         name="shared_audio"
         path="shared_audio/" />
+    <cache-path
+        name="shared_backups"
+        path="shared_backups/" />
     <files-path
         name="restored_audio"
         path="." />

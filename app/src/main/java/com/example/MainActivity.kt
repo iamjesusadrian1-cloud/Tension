@@ -556,6 +556,9 @@ class MainActivity : ComponentActivity() {
                             onDriveDisconnect = homeViewModel::disconnectDrive,
                             onDriveBackupNow = homeViewModel::backupToGoogleDrive,
                             onDriveRestoreNow = homeViewModel::restoreFromGoogleDrive,
+                            onShareBackupWithOtherApp = homeViewModel::createShareableBackupArchive,
+                            onExportBackupToUri = homeViewModel::exportBackupArchiveToUri,
+                            onRestoreBackupFromUri = homeViewModel::restoreBackupFromUri,
                             onBack = { homeViewModel.navigateTo(AxiomDestination.HOME) },
                         )
                     }

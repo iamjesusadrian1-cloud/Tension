@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
@@ -40,9 +42,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,11 +68,23 @@ fun SearchScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BackHandler(onBack = onBack)
-
     val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val dismissKeyboard: () -> Unit = {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+    }
+
+    BackHandler {
+        dismissKeyboard()
+        onBack()
+    }
+
     LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
+        if (searchQuery.isEmpty()) {
+            runCatching { focusRequester.requestFocus() }
+        }
     }
 
     Scaffold(
@@ -82,7 +99,10 @@ fun SearchScreen(
                 ),
                 navigationIcon = {
                     IconButton(
-                        onClick = onBack,
+                        onClick = {
+                            dismissKeyboard()
+                            onBack()
+                        },
                         modifier = Modifier
                             .size(48.dp)
                             .testTag("search_back_button"),
@@ -124,6 +144,10 @@ fun SearchScreen(
                         .focusRequester(focusRequester)
                         .testTag("dedicated_search_bar"),
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = { dismissKeyboard() },
+                    ),
                     shape = RoundedCornerShape(16.dp),
                     placeholder = {
                         Text(
@@ -244,8 +268,14 @@ fun SearchScreen(
                                     track = track,
                                     isCurrent = isCurrent,
                                     isPlaying = isCurrent && playbackState.isPlaying,
-                                    onClick = { onTrackClick(track) },
-                                    onLongClick = { onTrackLongClick(track) },
+                                    onClick = {
+                                        dismissKeyboard()
+                                        onTrackClick(track)
+                                    },
+                                    onLongClick = {
+                                        dismissKeyboard()
+                                        onTrackLongClick(track)
+                                    },
                                 )
                             }
                         }
