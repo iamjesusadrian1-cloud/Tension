@@ -20,8 +20,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TrackOverrideEntity::class,
         KnownTrackUriEntity::class,
         ArtistMediaEntity::class,
+        CachedMediaTrackEntity::class,
     ],
-    version = 12,
+    version = 15,
     exportSchema = false,
 )
 abstract class AxiomDatabase : RoomDatabase() {
@@ -35,6 +36,7 @@ abstract class AxiomDatabase : RoomDatabase() {
     abstract fun trackOverrideDao(): TrackOverrideDao
     abstract fun knownTrackUriDao(): KnownTrackUriDao
     abstract fun artistMediaDao(): ArtistMediaDao
+    abstract fun cachedMediaTrackDao(): CachedMediaTrackDao
 
     companion object {
         @Volatile
@@ -226,6 +228,43 @@ abstract class AxiomDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `cached_media_tracks` (
+                        `contentUri` TEXT NOT NULL,
+                        `trackId` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `artist` TEXT NOT NULL,
+                        `album` TEXT NOT NULL,
+                        `durationMs` INTEGER NOT NULL,
+                        `albumArtUri` TEXT,
+                        `dateAddedMs` INTEGER NOT NULL,
+                        `sortOrderIndex` INTEGER NOT NULL,
+                        PRIMARY KEY(`contentUri`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        private val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN savedCustomSecondaryArgb INTEGER NOT NULL DEFAULT -65409")
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN savedCustomTertiaryArgb INTEGER NOT NULL DEFAULT -16718337")
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN customGradientColorCount INTEGER NOT NULL DEFAULT 3")
+            }
+        }
+
+        private val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "UPDATE user_preferences SET customAccentArgb = -16777216, savedCustomAccentArgb = -16777216, customGradientColorCount = 1 WHERE id = 1",
+                )
+            }
+        }
+
         fun getInstance(context: Context): AxiomDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -245,6 +284,9 @@ abstract class AxiomDatabase : RoomDatabase() {
                         MIGRATION_9_10,
                         MIGRATION_10_11,
                         MIGRATION_11_12,
+                        MIGRATION_12_13,
+                        MIGRATION_13_14,
+                        MIGRATION_14_15,
                     )
                     .build()
                     .also { instance = it }

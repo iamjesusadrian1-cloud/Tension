@@ -53,11 +53,13 @@ class GoogleDriveBackupManager(
     private val context: Context,
     private val repository: AudioLibraryRepository,
 ) {
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
-        .build()
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(25, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .build()
+    }
 
     private val backupFolderName = "Axiom Player Backup"
     private val manifestFileName = "axiom_library_manifest.json.gz"

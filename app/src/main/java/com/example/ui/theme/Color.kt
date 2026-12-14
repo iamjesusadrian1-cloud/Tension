@@ -3,31 +3,44 @@ package com.example.ui.theme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.core.graphics.ColorUtils
 
 enum class AxiomThemePalette(
     val displayName: String,
     val backgroundHex: Color,
     val surfaceHex: Color,
     val accentHex: Color,
+    val secondaryColor: Color,
+    val tertiaryColor: Color,
 ) {
     NEON_VICE(
         displayName = "Neón Vice",
         backgroundHex = Color(0xFF0B0914),
         surfaceHex = Color(0xFF18132B),
         accentHex = Color(0xFFFF007F),
+        secondaryColor = Color(0xFFA855F7),
+        tertiaryColor = Color(0xFF00E5FF),
     ),
     AXIOM_TECH(
         displayName = "Axiom Tech",
         backgroundHex = Color(0xFF08090C),
         surfaceHex = Color(0xFF12151E),
         accentHex = Color(0xFF007AFF),
+        secondaryColor = Color(0xFF38BDF8),
+        tertiaryColor = Color(0xFF6366F1),
     ),
     SUNSET_AXIOM(
         displayName = "Sunset Axiom",
         backgroundHex = Color(0xFF140D14),
         surfaceHex = Color(0xFF241824),
         accentHex = Color(0xFFFF5E00),
+        secondaryColor = Color(0xFFFF9E00),
+        tertiaryColor = Color(0xFFFF2E63),
     ),
+    ;
+
+    fun gradientColors(): List<Color> = listOf(accentHex, secondaryColor, tertiaryColor)
 }
 
 // Neón Vice (Default)
@@ -135,19 +148,114 @@ val SunsetAxiomColorScheme = darkColorScheme(
     outlineVariant = Color(0xFF332233),
 )
 
-fun AxiomThemePalette.toColorScheme(customAccent: Color? = null): ColorScheme {
+fun Color.isVeryDark(): Boolean {
+    val luminance = ColorUtils.calculateLuminance(
+        android.graphics.Color.rgb(
+            (red * 255f).toInt().coerceIn(0, 255),
+            (green * 255f).toInt().coerceIn(0, 255),
+            (blue * 255f).toInt().coerceIn(0, 255),
+        ),
+    )
+    return luminance < 0.045
+}
+
+fun Color.contrastingForeground(): Color {
+    val luminance = ColorUtils.calculateLuminance(
+        android.graphics.Color.rgb(
+            (red * 255f).toInt().coerceIn(0, 255),
+            (green * 255f).toInt().coerceIn(0, 255),
+            (blue * 255f).toInt().coerceIn(0, 255),
+        ),
+    )
+    return if (luminance > 0.56) Color(0xFF101018) else Color.White
+}
+
+fun AxiomThemePalette.toColorScheme(
+    customAccent: Color? = null,
+    customGradientColors: List<Color>? = null,
+): ColorScheme {
     val base = when (this) {
         AxiomThemePalette.NEON_VICE -> NeonViceColorScheme
         AxiomThemePalette.AXIOM_TECH -> AxiomTechColorScheme
         AxiomThemePalette.SUNSET_AXIOM -> SunsetAxiomColorScheme
     }
-    return if (customAccent != null) {
-        base.copy(
-            primary = customAccent,
-            primaryContainer = customAccent.copy(alpha = 0.22f),
+    val customPalette = when {
+        !customGradientColors.isNullOrEmpty() -> customGradientColors
+        customAccent != null -> listOf(customAccent)
+        else -> null
+    } ?: return base
+
+    val c1 = customPalette[0]
+    val c2 = customPalette.getOrElse(1) { c1 }
+    val c3 = customPalette.getOrElse(2) { c2 }
+
+    val allVeryDark = customPalette.all { it.isVeryDark() }
+    if (allVeryDark) {
+        val surfaceLow = lerp(c1, Color(0xFF0C0C10), 0.65f)
+        val surfaceMid = lerp(c1, Color(0xFF111116), 0.72f)
+        val surfaceHigh = lerp(c1, Color(0xFF191920), 0.78f)
+        val surfaceHighest = lerp(c1, Color(0xFF23232C), 0.82f)
+        val crispSilver = Color(0xFFF4F4F7)
+        val softSilver = Color(0xFFD4D4DC)
+        val mutedSilver = Color(0xFFA1A1AA)
+        return base.copy(
+            primary = crispSilver,
+            onPrimary = Color(0xFF09090B),
+            primaryContainer = Color(0xFF1E1E24),
             onPrimaryContainer = Color.White,
+            secondary = softSilver,
+            onSecondary = Color(0xFF09090B),
+            secondaryContainer = Color(0xFF18181E),
+            onSecondaryContainer = Color.White,
+            tertiary = mutedSilver,
+            onTertiary = Color(0xFF09090B),
+            background = c1,
+            surface = surfaceMid,
+            surfaceVariant = surfaceHighest,
+            surfaceContainerLowest = c1,
+            surfaceContainerLow = surfaceLow,
+            surfaceContainer = surfaceMid,
+            surfaceContainerHigh = surfaceHigh,
+            surfaceContainerHighest = surfaceHighest,
+            outline = Color(0xFF3A3A44),
+            outlineVariant = Color(0xFF24242C),
         )
-    } else {
-        base
     }
+
+    val uiPrimary = if (!c1.isVeryDark()) {
+        c1
+    } else {
+        customPalette.firstOrNull { !it.isVeryDark() } ?: Color(0xFFF4F4F7)
+    }
+    val uiSecondary = if (!c2.isVeryDark()) c2 else uiPrimary
+    val uiTertiary = if (!c3.isVeryDark()) c3 else uiSecondary
+
+    val darkBase = Color(0xFF0B0A13)
+    val surfaceLow = lerp(Color(0xFF12111D), c1, 0.08f)
+    val surfaceMid = lerp(Color(0xFF171625), c2, 0.09f)
+    val surfaceHigh = lerp(Color(0xFF201E33), c3, 0.11f)
+    val surfaceHighest = lerp(Color(0xFF28263F), uiPrimary, 0.12f)
+
+    return base.copy(
+        primary = uiPrimary,
+        onPrimary = uiPrimary.contrastingForeground(),
+        primaryContainer = lerp(darkBase, uiPrimary, 0.30f),
+        onPrimaryContainer = Color.White,
+        secondary = uiSecondary,
+        onSecondary = uiSecondary.contrastingForeground(),
+        secondaryContainer = lerp(darkBase, uiSecondary, 0.28f),
+        onSecondaryContainer = Color.White,
+        tertiary = uiTertiary,
+        onTertiary = uiTertiary.contrastingForeground(),
+        background = if (c1.isVeryDark()) c1 else lerp(darkBase, c1, 0.06f),
+        surface = surfaceMid,
+        surfaceVariant = surfaceHighest,
+        surfaceContainerLowest = if (c1.isVeryDark()) c1 else lerp(darkBase, c1, 0.05f),
+        surfaceContainerLow = surfaceLow,
+        surfaceContainer = surfaceMid,
+        surfaceContainerHigh = surfaceHigh,
+        surfaceContainerHighest = surfaceHighest,
+        outline = lerp(Color(0xFF393652), uiSecondary, 0.24f),
+        outlineVariant = lerp(Color(0xFF262338), uiPrimary, 0.20f),
+    )
 }

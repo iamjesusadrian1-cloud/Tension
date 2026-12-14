@@ -1,6 +1,11 @@
 package com.example.ui.home
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -8,6 +13,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,9 +28,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,10 +44,12 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SortByAlpha
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +67,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -75,6 +85,9 @@ import com.example.ui.components.SongFastScroller
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.rememberLibraryBottomPadding
 import com.example.ui.components.rememberShouldShowFastScroller
+import com.example.ui.theme.LocalAxiomGradientSpec
+import com.example.ui.theme.contrastingForeground
+import com.example.ui.theme.isVeryDark
 
 @Composable
 fun SongListScreen(
@@ -92,6 +105,7 @@ fun SongListScreen(
     onScanDeviceClick: () -> Unit,
     onImportAudioClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isLibraryLoading: Boolean = false,
 ) {
     Column(
         modifier = modifier
@@ -115,6 +129,14 @@ fun SongListScreen(
         }
 
         when {
+            allTracksCount == 0 && isLibraryLoading -> {
+                LibraryLoadingSkeleton(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                )
+            }
+
             allTracksCount == 0 -> {
                 EmptyLibraryState(
                     onScanDeviceClick = onScanDeviceClick,
@@ -148,10 +170,10 @@ fun SongListScreen(
                         ),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        items(
+                        itemsIndexed(
                             items = tracks,
-                            key = { it.contentUri },
-                        ) { track ->
+                            key = { _, track -> track.contentUri },
+                        ) { _, track ->
                             val isCurrent = track.contentUri == currentPlayingUri
                             SongListItem(
                                 track = track,
@@ -194,7 +216,6 @@ fun SongListItem(
     onLongClick: (() -> Unit)? = null,
     playCountBadge: Int? = null,
 ) {
-
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -206,16 +227,16 @@ fun SongListItem(
             ),
         shape = RoundedCornerShape(16.dp),
         color = if (isCurrent) {
-            MaterialTheme.colorScheme.surfaceContainerHigh
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.80f)
         } else {
-            MaterialTheme.colorScheme.surface
+            MaterialTheme.colorScheme.surface.copy(alpha = 0.56f)
         },
         border = BorderStroke(
             width = 1.dp,
             color = if (isCurrent) {
                 MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
             } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f)
             },
         ),
     ) {
@@ -238,14 +259,14 @@ fun SongListItem(
                         modifier = Modifier
                             .size(54.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.52f)),
+                            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.56f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp),
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                 }
@@ -261,7 +282,7 @@ fun SongListItem(
                 ) {
                     Text(
                         text = track.title,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
                         fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
                         color = if (isCurrent) {
                             MaterialTheme.colorScheme.primary
@@ -300,18 +321,118 @@ fun SongListItem(
                     }
                 }
 
-                val subtitle = if (track.durationMs > 0L) {
-                    "${track.artist} · ${formatDuration(track.durationMs)}"
-                } else {
-                    track.artist
-                }
                 Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = track.artist,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+
+            if (track.durationMs > 0L) {
+                Text(
+                    text = formatDuration(track.durationMs),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isCurrent) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.padding(start = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryLoadingSkeleton(
+    modifier: Modifier = Modifier,
+) {
+    val pulse = rememberInfiniteTransition(label = "library_skeleton_pulse")
+    val alpha by pulse.animateFloat(
+        initialValue = 0.28f,
+        targetValue = 0.62f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 850),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "skeleton_alpha",
+    )
+
+    Column(
+        modifier = modifier.testTag("library_loading_skeleton"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = stringResource(R.string.loading_songs_label),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        repeat(7) { index ->
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.56f),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                ),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = alpha),
+                            ),
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(if (index % 2 == 0) 0.68f else 0.54f)
+                                .height(14.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(
+                                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = alpha),
+                                ),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(if (index % 2 == 0) 0.42f else 0.36f)
+                                .height(11.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(
+                                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha),
+                                ),
+                        )
+                    }
+                }
             }
         }
     }
@@ -442,7 +563,7 @@ private fun SortOrderMiniMenu(
             .fillMaxWidth()
             .testTag("sort_mini_menu"),
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
         tonalElevation = 6.dp,
         border = BorderStroke(
             width = 1.dp,

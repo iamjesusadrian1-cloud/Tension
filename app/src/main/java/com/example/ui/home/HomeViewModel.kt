@@ -43,8 +43,10 @@ import com.example.playback.QueueShuffleResult
 import com.example.ui.theme.AxiomThemePalette
 import kotlin.math.roundToInt
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -54,6 +56,7 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
@@ -147,8 +150,14 @@ data class HomeUiState(
     val selectedTab: LibraryTab = LibraryTab.SONGS,
     val platformInfo: DevicePlatformInfo = DevicePlatformInfo(),
     val activePalette: AxiomThemePalette = AxiomThemePalette.NEON_VICE,
-    val customAccent: Color? = null,
-    val savedCustomAccent: Color = Color(0xFFA855F7),
+    val customAccent: Color? = Color(0xFF000000),
+    val savedCustomAccent: Color = Color(0xFF000000),
+    val customGradientColorCount: Int = 1,
+    val savedCustomGradientColors: List<Color> = listOf(
+        Color(0xFF000000),
+        Color(0xFFFF007F),
+        Color(0xFF00E5FF),
+    ),
     val sortOrder: SongSortOrder = SongSortOrder.ALPHABETICAL_AZ,
     val searchQuery: String = "",
     val hasAudioPermission: Boolean = false,
@@ -182,6 +191,7 @@ data class HomeUiState(
     val currentTrackLyrics: TrackLyricsData = TrackLyricsData(),
     val demoModeEnabled: Boolean = false,
     val customAppHeaderName: String = "",
+    val isInitialLibraryLoading: Boolean = false,
 )
 
 private data class LocalUiFilterState(
@@ -200,19 +210,24 @@ private data class LocalUiFilterState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = PlaybackRuntime.getRepository(application)
-    private val driveBackupManager = GoogleDriveBackupManager(application, repository)
+    private val driveBackupManager: GoogleDriveBackupManager by lazy {
+        GoogleDriveBackupManager(application, repository)
+    }
     private val driveLiveStatus = MutableStateFlow(DriveLiveProgress())
     private var latestNotificationSettings = NotificationSettingsState()
 
-    private val playbackController: PlaybackController = PlaybackRuntime.getController(application)
+    private val playbackController: PlaybackController
+        get() = PlaybackRuntime.getController(getApplication())
 
     private val powerPrefs = application.getSharedPreferences("axiom_power_prefs", android.content.Context.MODE_PRIVATE)
+    private val initialPlatformInfo = PlatformDetector.detect(application)
+    private val initialHasAudioPermission = checkAudioPermission()
     private var initialAutoScanConsumed = false
 
     private val localFilterState = MutableStateFlow(
         LocalUiFilterState(
-            platformInfo = PlatformDetector.detect(application),
-            hasAudioPermission = checkAudioPermission(),
+            platformInfo = initialPlatformInfo,
+            hasAudioPermission = initialHasAudioPermission,
             powerSavingModeEnabled = powerPrefs.getBoolean("power_saving_mode", false),
             customAppHeaderName = powerPrefs.getString("custom_app_header_name", "").orEmpty(),
         ),
@@ -268,7 +283,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val secondarySettingsFlow = combine(
         repository.hiddenTracks,
         repository.trashTracks,
-        playbackController.sleepTimerState,
+        PlaybackRuntime.sleepTimerState,
         driveLiveStatus,
         repository.observeAllArtistAvatars(),
     ) { hidden, trash, sleepTimer, driveProgress, artistAvatars ->
@@ -298,7 +313,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         repository.trackStats,
         repository.favoriteUris,
         repository.equalizerSettings,
-        playbackController.dspEngineType,
+        PlaybackRuntime.dspEngineType,
         repository.knownLyricsUris,
         secondarySettingsFlow,
         selectedArtistMediaFlow,
@@ -315,7 +330,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    private val currentTrackLyricsFlow = playbackController.playbackState
+    private val currentTrackLyricsFlow = PlaybackRuntime.playbackState
         .map { it.currentTrack }
         .distinctUntilChangedBy { it?.contentUri }
         .flatMapLatest { track ->
@@ -349,8 +364,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         repository.playlists,
         selectedPlaylistTracksFlow,
         userPersistedDataFlow,
-        playbackController.playbackState,
+        PlaybackRuntime.playbackState,
         currentTrackLyricsFlow,
+        repository.isInitialLibraryLoading,
     ) { values ->
         val filter = values[0] as LocalUiFilterState
         @Suppress("UNCHECKED_CAST")
@@ -367,6 +383,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val dspType = persisted.dspEngineType
         val playback = values[5] as PlaybackUiState
         val currentTrackLyrics = values[6] as TrackLyricsData
+        val isInitialLibraryLoading = values[7] as Boolean
 
         val statsByUri = statsList.associateBy { it.contentUri }
         val sortOrder = runCatching { SongSortOrder.valueOf(prefs.sortOrder) }
@@ -446,7 +463,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val palette = runCatching { AxiomThemePalette.valueOf(prefs.paletteName) }
             .getOrDefault(AxiomThemePalette.NEON_VICE)
         val customAccent = prefs.customAccentArgb?.let { Color(it.toInt()) }
-        val savedCustomAccent = prefs.savedCustomAccentArgb?.let { Color(it.toInt()) } ?: Color(0xFFA855F7)
+        val savedCustomAccent = prefs.savedCustomAccentArgb?.let { Color(it.toInt()) } ?: Color(0xFF000000)
+        val customGradientColorCount = prefs.customGradientColorCount.coerceIn(1, 3)
+        val savedCustomGradientColors = listOf(
+            savedCustomAccent,
+            Color(prefs.savedCustomSecondaryArgb.toInt()),
+            Color(prefs.savedCustomTertiaryArgb.toInt()),
+        )
         val audioSettings = AudioSettingsState(
             crossfadeSeconds = prefs.crossfadeSeconds.coerceIn(0, 12),
             gaplessEnabled = prefs.gaplessEnabled,
@@ -487,6 +510,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             activePalette = palette,
             customAccent = customAccent,
             savedCustomAccent = savedCustomAccent,
+            customGradientColorCount = customGradientColorCount,
+            savedCustomGradientColors = savedCustomGradientColors,
             sortOrder = sortOrder,
             searchQuery = filter.searchQuery,
             hasAudioPermission = filter.hasAudioPermission,
@@ -520,33 +545,49 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             currentTrackLyrics = currentTrackLyrics,
             demoModeEnabled = prefs.demoModeEnabled,
             customAppHeaderName = filter.customAppHeaderName,
+            isInitialLibraryLoading = isInitialLibraryLoading,
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = HomeUiState(
-            platformInfo = PlatformDetector.detect(application),
-            hasAudioPermission = checkAudioPermission(),
-        ),
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = HomeUiState(
+                platformInfo = initialPlatformInfo,
+                hasAudioPermission = initialHasAudioPermission,
+                isInitialLibraryLoading = initialHasAudioPermission,
+            ),
+        )
 
     init {
-        NotificationHelper.ensureChannels(application)
-        if (playbackController.playbackState.value.currentTrack != null) {
+        if (PlaybackRuntime.playbackState.value.currentTrack != null) {
             PlaybackRuntime.ensurePlaybackServiceConnected(application)
         }
-        viewModelScope.launch {
-            repository.purgeExpiredTrash()
+        if (initialHasAudioPermission) {
+            initialAutoScanConsumed = true
+            repository.markInitialLoadingIfEmpty()
+            viewModelScope.launch(Dispatchers.IO) {
+                repository.loadCachedLibraryIfNeeded()
+                val newlyAdded = repository.refreshMediaStore()
+                if (newlyAdded > 0 && latestNotificationSettings.notifyNewSongs) {
+                    NotificationHelper.notifyNewSongsAdded(getApplication(), newlyAdded)
+                }
+            }
         }
-        if (checkAudioPermission()) {
-            refreshLibrary()
+        viewModelScope.launch(Dispatchers.IO) {
+            NotificationHelper.ensureChannels(application)
+            delay(1500L)
+            repository.purgeExpiredTrash()
         }
         viewModelScope.launch {
             var lastDemoEnabled: Boolean? = null
             repository.userPreferences.collect { prefs ->
                 if (lastDemoEnabled != prefs.demoModeEnabled) {
+                    val wasEnabledPreviously = lastDemoEnabled == true
                     lastDemoEnabled = prefs.demoModeEnabled
-                    repository.setDemoModeEnabled(prefs.demoModeEnabled)
+                    if (prefs.demoModeEnabled || wasEnabledPreviously) {
+                        repository.setDemoModeEnabled(prefs.demoModeEnabled)
+                    }
                 }
                 latestNotificationSettings = NotificationSettingsState(
                     notifyNewSongs = prefs.notifyNewSongs,
@@ -557,6 +598,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 PlaybackRuntime.updateNotificationSettings(latestNotificationSettings)
             }
         }
+    }
+
+    fun warmUpPlaybackRuntime() {
+        PlaybackRuntime.warmUpControllerIfNeeded(getApplication())
     }
 
     fun setDemoModeEnabled(enabled: Boolean) {
@@ -635,6 +680,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun navigateTo(destination: AxiomDestination) {
+        if (destination == AxiomDestination.EQUALIZER) {
+            playbackController.ensureAudioEffectsAttached()
+        }
         localFilterState.update { state ->
             val updatedReturn = if (
                 destination == AxiomDestination.PLAYER &&
@@ -906,12 +954,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updatePlaybackSpeed(speed: Float) {
-        val currentPitch = playbackController.playbackState.value.pitchSemitones
+        val currentPitch = PlaybackRuntime.playbackState.value.pitchSemitones
         setSpeedAndPitch(speed, currentPitch)
     }
 
     fun updatePitchSemitones(pitchSemitones: Float) {
-        val currentSpeed = playbackController.playbackState.value.playbackSpeed
+        val currentSpeed = PlaybackRuntime.playbackState.value.playbackSpeed
         setSpeedAndPitch(currentSpeed, pitchSemitones)
     }
 
@@ -1106,7 +1154,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     fun selectCustomTheme() {
         viewModelScope.launch {
             val current = repository.userPreferences.first()
-            val saved = current.savedCustomAccentArgb ?: 0xFFA855F7L
+            val saved = current.savedCustomAccentArgb ?: 0xFF000000L
             repository.savePreferences(
                 current.copy(
                     customAccentArgb = saved,
@@ -1124,6 +1172,37 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 current.copy(
                     customAccentArgb = argb,
                     savedCustomAccentArgb = argb ?: current.savedCustomAccentArgb,
+                ),
+            )
+        }
+    }
+
+    fun updateCustomGradientColor(slotIndex: Int, color: Color) {
+        viewModelScope.launch {
+            val current = repository.userPreferences.first()
+            val argb = color.toArgb().toLong()
+            val primaryArgb = if (slotIndex == 0) argb else (current.savedCustomAccentArgb ?: 0xFF000000L)
+            repository.savePreferences(
+                current.copy(
+                    customAccentArgb = primaryArgb,
+                    savedCustomAccentArgb = primaryArgb,
+                    savedCustomSecondaryArgb = if (slotIndex == 1) argb else current.savedCustomSecondaryArgb,
+                    savedCustomTertiaryArgb = if (slotIndex == 2) argb else current.savedCustomTertiaryArgb,
+                ),
+            )
+        }
+    }
+
+    fun setCustomGradientColorCount(count: Int) {
+        viewModelScope.launch {
+            val current = repository.userPreferences.first()
+            val clamped = count.coerceIn(1, 3)
+            val savedPrimary = current.savedCustomAccentArgb ?: 0xFF000000L
+            repository.savePreferences(
+                current.copy(
+                    customAccentArgb = savedPrimary,
+                    savedCustomAccentArgb = savedPrimary,
+                    customGradientColorCount = clamped,
                 ),
             )
         }
@@ -1180,8 +1259,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     // Hidden & 15-day Trash track actions
     fun hideTrack(track: AudioTrack) {
         viewModelScope.launch {
-            playbackController.clearTrackIfPlaying(track.contentUri)
-            if (playbackController.playbackState.value.currentTrack == null &&
+            PlaybackRuntime.existingControllerOrNull()?.clearTrackIfPlaying(track.contentUri)
+            if (PlaybackRuntime.playbackState.value.currentTrack == null &&
                 localFilterState.value.currentDestination == AxiomDestination.PLAYER
             ) {
                 collapsePlayer()
@@ -1203,7 +1282,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun renameTrack(track: AudioTrack, newTitle: String, newArtist: String?) {
-        playbackController.updateTrackMetadata(track.contentUri, newTitle, newArtist)
+        PlaybackRuntime.existingControllerOrNull()?.updateTrackMetadata(track.contentUri, newTitle, newArtist)
         viewModelScope.launch {
             repository.renameTrack(track, newTitle, newArtist)
         }
@@ -1211,8 +1290,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun moveTrackToTrash(track: AudioTrack) {
         viewModelScope.launch {
-            playbackController.clearTrackIfPlaying(track.contentUri)
-            if (playbackController.playbackState.value.currentTrack == null &&
+            PlaybackRuntime.existingControllerOrNull()?.clearTrackIfPlaying(track.contentUri)
+            if (PlaybackRuntime.playbackState.value.currentTrack == null &&
                 localFilterState.value.currentDestination == AxiomDestination.PLAYER
             ) {
                 collapsePlayer()

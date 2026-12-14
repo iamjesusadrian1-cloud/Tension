@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 data class PlaylistSummary(
@@ -183,4 +184,24 @@ interface ArtistMediaDao {
 
     @Query("DELETE FROM artist_media")
     suspend fun clearAllArtistMedia()
+}
+
+@Dao
+interface CachedMediaTrackDao {
+    @Query("SELECT * FROM cached_media_tracks ORDER BY sortOrderIndex ASC")
+    suspend fun getAllCachedTracks(): List<CachedMediaTrackEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTracks(tracks: List<CachedMediaTrackEntity>)
+
+    @Query("DELETE FROM cached_media_tracks")
+    suspend fun clearAll()
+
+    @Transaction
+    suspend fun replaceAll(tracks: List<CachedMediaTrackEntity>) {
+        clearAll()
+        if (tracks.isNotEmpty()) {
+            insertTracks(tracks)
+        }
+    }
 }

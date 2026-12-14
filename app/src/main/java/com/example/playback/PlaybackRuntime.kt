@@ -17,6 +17,7 @@ import com.example.model.EQ_MIN_DB
 import com.example.model.EqualizerPreset
 import com.example.model.EqualizerState
 import com.example.model.NotificationSettingsState
+import com.example.model.SleepTimerState
 import com.example.platform.NotificationHelper
 import com.example.widget.AxiomPlayerWidgetProvider
 import com.google.common.util.concurrent.ListenableFuture
@@ -24,6 +25,9 @@ import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -57,6 +61,15 @@ object PlaybackRuntime {
     @Volatile
     private var collectorsStarted: Boolean = false
 
+    private val _playbackState = MutableStateFlow(PlaybackUiState())
+    val playbackState: StateFlow<PlaybackUiState> = _playbackState.asStateFlow()
+
+    private val _sleepTimerState = MutableStateFlow(SleepTimerState())
+    val sleepTimerState: StateFlow<SleepTimerState> = _sleepTimerState.asStateFlow()
+
+    private val _dspEngineType = MutableStateFlow(DspEngineType.STANDBY)
+    val dspEngineType: StateFlow<DspEngineType> = _dspEngineType.asStateFlow()
+
     @Volatile
     private var latestNotificationSettings = NotificationSettingsState()
 
@@ -79,12 +92,20 @@ object PlaybackRuntime {
         }
     }
 
+    fun existingControllerOrNull(): PlaybackController? = controllerInstance
+
+    fun warmUpControllerIfNeeded(context: Context) {
+        if (controllerInstance == null) {
+            getController(context)
+        }
+    }
+
     fun getController(context: Context): PlaybackController {
         val existing = controllerInstance
         if (existing != null) return existing
         val appContext = context.applicationContext
         val repo = getRepository(appContext)
-        return synchronized(this) {
+        val created = synchronized(this) {
             controllerInstance ?: PlaybackController(
                 context = appContext,
                 onTrackStarted = { track ->
@@ -105,13 +126,10 @@ object PlaybackRuntime {
                 onPlaybackSessionRequested = {
                     ensurePlaybackServiceConnected(appContext)
                 },
-            ).also { created ->
-                controllerInstance = created
-                NotificationHelper.ensureChannels(appContext)
-                NotificationHelper.clearPlaybackNotification(appContext)
-                startObservers(appContext, repo, created)
-            }
+            ).also { controllerInstance = it }
         }
+        startObservers(appContext, repo, created)
+        return created
     }
 
     fun ensurePlaybackServiceConnected(context: Context) {
@@ -283,7 +301,27 @@ object PlaybackRuntime {
         controller: PlaybackController,
     ) {
         if (collectorsStarted) return
-        collectorsStarted = true
+        synchronized(this) {
+            if (collectorsStarted) return
+            collectorsStarted = true
+        }
+
+        scope.launch(Dispatchers.IO) {
+            NotificationHelper.ensureChannels(appContext)
+            NotificationHelper.clearPlaybackNotification(appContext)
+        }
+
+        scope.launch {
+            controller.playbackState.collect { _playbackState.value = it }
+        }
+
+        scope.launch {
+            controller.sleepTimerState.collect { _sleepTimerState.value = it }
+        }
+
+        scope.launch {
+            controller.dspEngineType.collect { _dspEngineType.value = it }
+        }
 
         scope.launch {
             val prefs = repo.userPreferences.first()

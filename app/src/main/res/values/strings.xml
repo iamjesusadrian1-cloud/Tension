@@ -33,6 +33,7 @@
     <string name="action_reset_accent">Usar acento de la paleta</string>
     <string name="empty_songs_title">No hay canciones cargadas</string>
     <string name="empty_songs_subtitle">Escanea tu biblioteca local o importa archivos de audio directamente desde el almacenamiento.</string>
+    <string name="loading_songs_label">Cargando tu música…</string>
     <string name="empty_search_title">Sin resultados</string>
     <string name="empty_search_subtitle">No se encontraron canciones para \"%1$s\".</string>
     <string name="empty_playlists_title">Sin playlists todavía</string>
@@ -58,8 +59,8 @@
     <string name="settings_title">Ajustes</string>
     <string name="settings_palettes_section">Paletas de tema oscuro</string>
     <string name="settings_palettes_subtitle">Elige la atmósfera visual de Axiom Player.</string>
-    <string name="settings_color_picker_section">Personalizar color de acento</string>
-    <string name="settings_color_picker_subtitle">Ajusta el tono, saturación y brillo o elige un color rápido.</string>
+    <string name="settings_color_picker_section">Crear degradado personalizado</string>
+    <string name="settings_color_picker_subtitle">Elige 1, 2 o 3 colores para el fondo o degradado de la interfaz principal.</string>
     <string name="settings_about_title">Axiom Player · Offline</string>
     <string name="settings_about_subtitle" formatted="false">100% gratuito, sin anuncios y con persistencia local en el dispositivo.</string>
     <string name="settings_platform_section">Plataforma detectada</string>
@@ -208,7 +209,16 @@
     <string name="settings_files_count">%1$d archivos</string>
     <string name="settings_single_file_count">1 archivo</string>
     <string name="settings_custom_theme_name">Color personalizado</string>
-    <string name="settings_custom_theme_subtitle">Tu color elegido permanece activo hasta que decidas cambiarlo</string>
+    <string name="settings_custom_theme_subtitle">Tu color o degradado elegido permanece activo hasta que decidas cambiarlo</string>
+    <string name="settings_gradient_count_label">Cantidad de colores</string>
+    <string name="settings_gradient_one_color">1 color</string>
+    <string name="settings_gradient_two_colors">2 colores</string>
+    <string name="settings_gradient_three_colors">3 colores</string>
+    <string name="settings_gradient_preview_label">Vista previa del degradado</string>
+    <string name="settings_gradient_slot_label">Color %1$d</string>
+    <string name="settings_custom_gradient_1_summary">Un solo color</string>
+    <string name="settings_custom_gradient_2_summary">Degradado de 2 colores</string>
+    <string name="settings_custom_gradient_3_summary">Degradado de 3 colores</string>
     <string name="settings_sleep_off">Apagado</string>
 
     <!-- Audio Settings -->
@@ -310,9 +320,10 @@
     <string name="drive_auth_error">Inicia sesión con una cuenta de Google en el dispositivo para usar Google Drive.</string>
     <string name="drive_auth_cancelled">Autorización cancelada. Selecciona una cuenta de Google para continuar.</string>
     <string name="drive_auth_connecting">Conectando con tu cuenta de Google…</string>
-    <string name="drive_auth_failed_code">No se pudo autorizar Google Drive (código %1$d). Revisa tu conexión e inténtalo de nuevo.</string>
+    <string name="drive_auth_failed_code">No se pudo autorizar Google Drive (código %1$d). Intenta volver a conectar tu cuenta.</string>
     <string name="drive_play_services_unavailable">Google Play Services no está disponible o necesita actualizarse para conectar Google Drive.</string>
     <string name="drive_auth_network_error">Sin conexión a internet para autenticar tu cuenta de Google.</string>
+    <string name="drive_auth_internal_error">Error interno de Google Play Services (código 8). Verifica tu cuenta de Google o actualiza Google Play Services.</string>
     <string name="drive_auth_config_error">Error de configuración de Google Sign-In (código 10). Vuelve a intentar o revisa la configuración OAuth.</string>
 
     <!-- Queue ("Fila") Overlay -->

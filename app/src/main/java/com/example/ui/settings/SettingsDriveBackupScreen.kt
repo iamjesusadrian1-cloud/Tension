@@ -1,8 +1,11 @@
 package com.example.ui.settings
 
+import android.accounts.Account
+import android.accounts.AccountManager
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.MutableContextWrapper
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -62,6 +65,9 @@ import androidx.credentials.exceptions.GetCredentialException
 import com.example.R
 import com.example.model.DriveBackupState
 import com.example.ui.components.formatBytes
+import com.google.android.gms.auth.GoogleAuthException
+import com.google.android.gms.auth.GoogleAuthUtil
+import com.google.android.gms.auth.UserRecoverableAuthException
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.ConnectionResult
@@ -71,11 +77,14 @@ import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class PendingDriveAction {
     CONNECT_ONLY,
@@ -105,18 +114,33 @@ fun DriveBackupSubScreen(
     var cachedAccessToken by rememberSaveable { mutableStateOf<String?>(null) }
     var cachedTokenTimeMs by rememberSaveable { mutableLongStateOf(0L) }
     var pendingAction by rememberSaveable { mutableStateOf(PendingDriveAction.CONNECT_ONLY) }
+    var pendingAccountEmail by rememberSaveable {
+        mutableStateOf(state.connectedEmail?.takeIf { it.contains("@") })
+    }
     var isAuthorizing by remember { mutableStateOf(false) }
     var localErrorMessage by remember { mutableStateOf<String?>(null) }
 
+    LaunchedEffect(state.connectedEmail) {
+        val email = state.connectedEmail?.takeIf { it.contains("@") }
+        if (email != null) {
+            pendingAccountEmail = email
+        }
+    }
+
     LaunchedEffect(state.statusMessage) {
         val msg = state.statusMessage.orEmpty()
-        if ((msg.contains("401") || msg.contains("403")) && cachedAccessToken != null) {
+        val oldToken = cachedAccessToken
+        if ((msg.contains("401") || msg.contains("403")) && !oldToken.isNullOrBlank()) {
             cachedAccessToken = null
             cachedTokenTimeMs = 0L
+            withContext(Dispatchers.IO) {
+                runCatching { GoogleAuthUtil.clearToken(context.applicationContext, oldToken) }
+            }
         }
     }
 
     fun dispatchAuthorizedAction(action: PendingDriveAction, token: String) {
+        isAuthorizing = false
         localErrorMessage = null
         cachedAccessToken = token
         cachedTokenTimeMs = System.currentTimeMillis()
@@ -137,16 +161,141 @@ fun DriveBackupSubScreen(
         return when (statusCode) {
             CommonStatusCodes.CANCELED, 12501 -> context.getString(R.string.drive_auth_cancelled)
             CommonStatusCodes.NETWORK_ERROR -> context.getString(R.string.drive_auth_network_error)
+            CommonStatusCodes.INTERNAL_ERROR -> context.getString(R.string.drive_auth_internal_error)
             CommonStatusCodes.SIGN_IN_REQUIRED -> context.getString(R.string.drive_auth_error)
             CommonStatusCodes.DEVELOPER_ERROR -> context.getString(R.string.drive_auth_config_error)
             else -> context.getString(R.string.drive_auth_failed_code, statusCode)
         }
     }
 
+    var recoverableAuthLauncherRef: androidx.activity.result.ActivityResultLauncher<android.content.Intent>? = null
+    var accountPickerLauncherRef: androidx.activity.result.ActivityResultLauncher<android.content.Intent>? = null
+
+    fun fetchTokenWithGoogleAuthUtil(
+        act: Activity,
+        action: PendingDriveAction,
+        accountEmail: String?,
+        allowAccountPicker: Boolean = true,
+    ) {
+        val resolvedEmail = accountEmail?.takeIf { it.contains("@") }
+        if (resolvedEmail == null) {
+            if (allowAccountPicker) {
+                val pickerIntent = AccountManager.newChooseAccountIntent(
+                    null,
+                    null,
+                    arrayOf(GoogleAuthUtil.GOOGLE_ACCOUNT_TYPE),
+                    null,
+                    null,
+                    null,
+                    null,
+                )
+                val launched = runCatching {
+                    accountPickerLauncherRef?.launch(pickerIntent)
+                }.isSuccess
+                if (!launched) {
+                    reportAuthFailure(context.getString(R.string.drive_auth_error))
+                }
+            } else {
+                reportAuthFailure(context.getString(R.string.drive_auth_error))
+            }
+            return
+        }
+
+        pendingAccountEmail = resolvedEmail
+        coroutineScope.launch {
+            val tokenOutcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    GoogleAuthUtil.getToken(
+                        act.applicationContext,
+                        Account(resolvedEmail, GoogleAuthUtil.GOOGLE_ACCOUNT_TYPE),
+                        "oauth2:https://www.googleapis.com/auth/drive.file",
+                    )
+                }
+            }
+            tokenOutcome.onSuccess { token ->
+                if (token.isNotBlank()) {
+                    dispatchAuthorizedAction(action, token)
+                } else {
+                    reportAuthFailure(context.getString(R.string.drive_auth_error))
+                }
+            }.onFailure { err ->
+                when (err) {
+                    is UserRecoverableAuthException -> {
+                        val consentIntent = err.intent
+                        if (consentIntent != null) {
+                            runCatching {
+                                recoverableAuthLauncherRef?.launch(consentIntent)
+                            }.onFailure { launchErr ->
+                                Log.w(TAG, "Failed to launch GoogleAuthUtil consent intent", launchErr)
+                                reportAuthFailure(context.getString(R.string.drive_auth_internal_error))
+                            }
+                        } else {
+                            reportAuthFailure(context.getString(R.string.drive_auth_internal_error))
+                        }
+                    }
+                    is IOException -> {
+                        Log.w(TAG, "GoogleAuthUtil network error", err)
+                        reportAuthFailure(context.getString(R.string.drive_auth_network_error))
+                    }
+                    is GoogleAuthException -> {
+                        Log.w(TAG, "GoogleAuthUtil auth error: ${err.javaClass.simpleName}", err)
+                        reportAuthFailure(context.getString(R.string.drive_auth_internal_error))
+                    }
+                    else -> {
+                        Log.w(TAG, "GoogleAuthUtil unexpected error: ${err.javaClass.simpleName}", err)
+                        reportAuthFailure(context.getString(R.string.drive_auth_internal_error))
+                    }
+                }
+            }
+        }
+    }
+
+    val recoverableAuthLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val act = activity
+        if (act == null) {
+            reportAuthFailure(context.getString(R.string.drive_auth_error))
+            return@rememberLauncherForActivityResult
+        }
+        if (result.resultCode == Activity.RESULT_OK) {
+            fetchTokenWithGoogleAuthUtil(
+                act = act,
+                action = pendingAction,
+                accountEmail = pendingAccountEmail,
+                allowAccountPicker = false,
+            )
+        } else {
+            reportAuthFailure(context.getString(R.string.drive_auth_cancelled))
+        }
+    }
+    recoverableAuthLauncherRef = recoverableAuthLauncher
+
+    val accountPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val act = activity
+        if (act == null) {
+            reportAuthFailure(context.getString(R.string.drive_auth_error))
+            return@rememberLauncherForActivityResult
+        }
+        if (result.resultCode == Activity.RESULT_OK) {
+            val selectedEmail = result.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
+            fetchTokenWithGoogleAuthUtil(
+                act = act,
+                action = pendingAction,
+                accountEmail = selectedEmail,
+                allowAccountPicker = false,
+            )
+        } else {
+            reportAuthFailure(context.getString(R.string.drive_auth_cancelled))
+        }
+    }
+    accountPickerLauncherRef = accountPickerLauncher
+
     val authLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
-        isAuthorizing = false
         val act = activity
         if (act == null) {
             reportAuthFailure(context.getString(R.string.drive_auth_error))
@@ -161,17 +310,24 @@ fun DriveBackupSubScreen(
                 if (!token.isNullOrBlank()) {
                     dispatchAuthorizedAction(pendingAction, token)
                 } else {
-                    Log.w(TAG, "Authorization returned RESULT_OK with null access token")
-                    reportAuthFailure(context.getString(R.string.drive_auth_error))
+                    Log.w(TAG, "Authorization returned RESULT_OK with null token; retrying via GoogleAuthUtil")
+                    fetchTokenWithGoogleAuthUtil(act, pendingAction, pendingAccountEmail)
                 }
             }.onFailure { err ->
-                Log.w(TAG, "getAuthorizationResultFromIntent failed", err)
-                val msg = if (err is ApiException) {
-                    mapApiExceptionMessage(err.statusCode)
+                Log.w(TAG, "getAuthorizationResultFromIntent failed: ${err.javaClass.simpleName}", err)
+                if (err is ApiException &&
+                    (err.statusCode == CommonStatusCodes.INTERNAL_ERROR ||
+                        err.statusCode == CommonStatusCodes.SIGN_IN_REQUIRED)
+                ) {
+                    fetchTokenWithGoogleAuthUtil(act, pendingAction, pendingAccountEmail)
                 } else {
-                    context.getString(R.string.drive_auth_error)
+                    val msg = if (err is ApiException) {
+                        mapApiExceptionMessage(err.statusCode)
+                    } else {
+                        context.getString(R.string.drive_auth_error)
+                    }
+                    reportAuthFailure(msg)
                 }
-                reportAuthFailure(msg)
             }
         } else {
             val apiError = result.data?.let { intentData ->
@@ -184,27 +340,38 @@ fun DriveBackupSubScreen(
                 "Authorization activity ended with resultCode=${result.resultCode}",
                 apiError,
             )
-            val msg = if (apiError is ApiException) {
-                mapApiExceptionMessage(apiError.statusCode)
+            if (apiError is ApiException &&
+                (apiError.statusCode == CommonStatusCodes.INTERNAL_ERROR ||
+                    apiError.statusCode == CommonStatusCodes.SIGN_IN_REQUIRED)
+            ) {
+                fetchTokenWithGoogleAuthUtil(act, pendingAction, pendingAccountEmail)
             } else {
-                context.getString(R.string.drive_auth_cancelled)
+                val msg = if (apiError is ApiException) {
+                    mapApiExceptionMessage(apiError.statusCode)
+                } else {
+                    context.getString(R.string.drive_auth_cancelled)
+                }
+                reportAuthFailure(msg)
             }
-            reportAuthFailure(msg)
         }
     }
 
-    fun launchDriveScopeAuthorization(act: Activity, action: PendingDriveAction) {
-        val authRequest = AuthorizationRequest.builder()
+    fun launchDriveScopeAuthorization(
+        act: Activity,
+        action: PendingDriveAction,
+        accountEmail: String?,
+    ) {
+        val builder = AuthorizationRequest.builder()
             .setRequestedScopes(
-                listOf(
-                    Scope("https://www.googleapis.com/auth/drive.file"),
-                    Scope("https://www.googleapis.com/auth/userinfo.email"),
-                ),
+                listOf(Scope("https://www.googleapis.com/auth/drive.file")),
             )
-            .build()
+        val validEmail = accountEmail?.takeIf { it.contains("@") }
+        if (validEmail != null) {
+            builder.setAccount(Account(validEmail, GoogleAuthUtil.GOOGLE_ACCOUNT_TYPE))
+        }
 
         Identity.getAuthorizationClient(act)
-            .authorize(authRequest)
+            .authorize(builder.build())
             .addOnSuccessListener { authResult ->
                 if (authResult.hasResolution()) {
                     val intentSender = authResult.pendingIntent?.intentSender
@@ -213,31 +380,38 @@ fun DriveBackupSubScreen(
                             authLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
                         }.onFailure { launchErr ->
                             Log.w(TAG, "Failed to launch Google Drive consent intent", launchErr)
-                            reportAuthFailure(context.getString(R.string.drive_auth_error))
+                            fetchTokenWithGoogleAuthUtil(act, action, validEmail)
                         }
                     } else {
                         Log.w(TAG, "hasResolution() was true but pendingIntent was null")
-                        reportAuthFailure(context.getString(R.string.drive_auth_error))
+                        fetchTokenWithGoogleAuthUtil(act, action, validEmail)
                     }
                 } else {
-                    isAuthorizing = false
                     val token = authResult.accessToken
                     if (!token.isNullOrBlank()) {
                         dispatchAuthorizedAction(action, token)
                     } else {
-                        Log.w(TAG, "Silent authorization returned null token")
-                        reportAuthFailure(context.getString(R.string.drive_auth_error))
+                        Log.w(TAG, "Silent authorization returned null token; retrying via GoogleAuthUtil")
+                        fetchTokenWithGoogleAuthUtil(act, action, validEmail)
                     }
                 }
             }
             .addOnFailureListener { err ->
-                Log.w(TAG, "AuthorizationClient.authorize failed", err)
-                val msg = if (err is ApiException) {
-                    mapApiExceptionMessage(err.statusCode)
+                Log.w(TAG, "AuthorizationClient.authorize failed: ${err.javaClass.simpleName}", err)
+                if (err is ApiException &&
+                    (err.statusCode == CommonStatusCodes.INTERNAL_ERROR ||
+                        err.statusCode == CommonStatusCodes.SIGN_IN_REQUIRED ||
+                        err.statusCode == CommonStatusCodes.ERROR)
+                ) {
+                    fetchTokenWithGoogleAuthUtil(act, action, validEmail)
                 } else {
-                    context.getString(R.string.drive_auth_error)
+                    val msg = if (err is ApiException) {
+                        mapApiExceptionMessage(err.statusCode)
+                    } else {
+                        context.getString(R.string.drive_auth_error)
+                    }
+                    reportAuthFailure(msg)
                 }
-                reportAuthFailure(msg)
             }
     }
 
@@ -273,7 +447,7 @@ fun DriveBackupSubScreen(
         isAuthorizing = true
 
         // If user hasn't signed in yet, run Google Sign-In via Credential Manager first so
-        // Play Services sets the app's default account cleanly before Drive scope authorization.
+        // Play Services establishes the account cleanly before Drive scope authorization.
         if (!state.isConnected) {
             coroutineScope.launch {
                 @Suppress("DiscouragedApi")
@@ -286,6 +460,7 @@ fun DriveBackupSubScreen(
                     if (resId != 0) context.getString(resId) else ""
                 }.getOrDefault("")
 
+                var discoveredEmail: String? = pendingAccountEmail
                 if (webClientId.isNotBlank()) {
                     val signInOption = GetSignInWithGoogleOption.Builder(webClientId).build()
                     val credRequest = GetCredentialRequest.Builder()
@@ -295,7 +470,7 @@ fun DriveBackupSubScreen(
                     val credResult = try {
                         Result.success(
                             credentialManager.getCredential(
-                                context = act,
+                                context = MutableContextWrapper(act),
                                 request = credRequest,
                             ),
                         )
@@ -311,29 +486,36 @@ fun DriveBackupSubScreen(
                             cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
                         ) {
                             runCatching { GoogleIdTokenCredential.createFrom(cred.data) }
+                                .onSuccess { googleCred ->
+                                    val email = googleCred.id.takeIf { it.contains("@") }
+                                    if (email != null) {
+                                        discoveredEmail = email
+                                        pendingAccountEmail = email
+                                    }
+                                }
                         }
-                        launchDriveScopeAuthorization(act, action)
+                        launchDriveScopeAuthorization(act, action, discoveredEmail)
                         return@launch
                     }.onFailure { err ->
                         when (err) {
                             is GetCredentialCancellationException -> {
-                                Log.w(TAG, "Credential Manager sign-in cancelled", err)
+                                Log.w(TAG, "Credential Manager sign-in cancelled")
                                 reportAuthFailure(context.getString(R.string.drive_auth_cancelled))
                                 return@launch
                             }
                             is GetCredentialException -> {
-                                Log.w(TAG, "Credential Manager fallback to AuthorizationClient", err)
+                                Log.w(TAG, "Credential Manager fallback: ${err.javaClass.simpleName}")
                             }
                             else -> {
-                                Log.w(TAG, "Unexpected Credential Manager error", err)
+                                Log.w(TAG, "Unexpected Credential Manager error: ${err.javaClass.simpleName}")
                             }
                         }
                     }
                 }
-                launchDriveScopeAuthorization(act, action)
+                launchDriveScopeAuthorization(act, action, discoveredEmail)
             }
         } else {
-            launchDriveScopeAuthorization(act, action)
+            launchDriveScopeAuthorization(act, action, pendingAccountEmail)
         }
     }
 
@@ -406,10 +588,19 @@ fun DriveBackupSubScreen(
                         if (state.isConnected) {
                             TextButton(
                                 onClick = {
+                                    val oldToken = cachedAccessToken
                                     cachedAccessToken = null
                                     cachedTokenTimeMs = 0L
+                                    pendingAccountEmail = null
                                     localErrorMessage = null
                                     coroutineScope.launch {
+                                        if (!oldToken.isNullOrBlank()) {
+                                            withContext(Dispatchers.IO) {
+                                                runCatching {
+                                                    GoogleAuthUtil.clearToken(context.applicationContext, oldToken)
+                                                }
+                                            }
+                                        }
                                         runCatching {
                                             credentialManager.clearCredentialState(ClearCredentialStateRequest())
                                         }

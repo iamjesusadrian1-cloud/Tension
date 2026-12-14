@@ -70,6 +70,7 @@ import com.example.model.NotificationSettingsState
 import com.example.model.SleepTimerState
 import com.example.model.TrashTrackItem
 import com.example.ui.theme.AxiomThemePalette
+import com.example.ui.theme.axiomMainGradientBackground
 import kotlinx.coroutines.launch
 
 private enum class SettingsSubPage {
@@ -89,6 +90,8 @@ fun SettingsScreen(
     activePalette: AxiomThemePalette,
     customAccent: Color?,
     savedCustomAccent: Color,
+    customGradientColorCount: Int,
+    savedCustomGradientColors: List<Color>,
     audioSettings: AudioSettingsState,
     notificationSettings: NotificationSettingsState,
     sleepTimer: SleepTimerState,
@@ -99,6 +102,8 @@ fun SettingsScreen(
     onSelectPalette: (AxiomThemePalette) -> Unit,
     onSelectCustomTheme: () -> Unit,
     onCustomAccentChange: (Color) -> Unit,
+    onCustomGradientColorChange: (Int, Color) -> Unit,
+    onCustomGradientCountChange: (Int) -> Unit,
     onCrossfadeChange: (Int) -> Unit,
     onGaplessChange: (Boolean) -> Unit,
     onVolumeNormalizationChange: (Boolean) -> Unit,
@@ -149,8 +154,10 @@ fun SettingsScreen(
     }
 
     Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
+        modifier = modifier
+            .fillMaxSize()
+            .axiomMainGradientBackground(),
+        containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets.safeDrawing,
     ) { innerPadding ->
         Column(
@@ -167,7 +174,7 @@ fun SettingsScreen(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.70f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
                 ) {
                     IconButton(
@@ -223,9 +230,13 @@ fun SettingsScreen(
                                 activePalette = activePalette,
                                 customAccent = customAccent,
                                 savedCustomAccent = savedCustomAccent,
+                                customGradientColorCount = customGradientColorCount,
+                                savedCustomGradientColors = savedCustomGradientColors,
                                 onSelectPalette = onSelectPalette,
                                 onSelectCustomTheme = onSelectCustomTheme,
                                 onCustomAccentChange = onCustomAccentChange,
+                                onCustomGradientColorChange = onCustomGradientColorChange,
+                                onCustomGradientCountChange = onCustomGradientCountChange,
                             )
                         }
 
@@ -440,7 +451,7 @@ private fun SettingsCardGroup(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.64f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
     ) {
         Column(

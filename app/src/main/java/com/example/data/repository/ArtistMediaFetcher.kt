@@ -42,27 +42,29 @@ class ArtistMediaFetcher(private val context: Context) {
 
     private val cookieStore = ConcurrentHashMap<String, List<Cookie>>()
 
-    private val client = OkHttpClient.Builder()
-        .cookieJar(
-            object : CookieJar {
-                override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-                    if (cookies.isNotEmpty()) {
-                        val existing = cookieStore[url.host].orEmpty().associateBy { it.name }.toMutableMap()
-                        cookies.forEach { existing[it.name] = it }
-                        cookieStore[url.host] = existing.values.toList()
+    private val client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .cookieJar(
+                object : CookieJar {
+                    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+                        if (cookies.isNotEmpty()) {
+                            val existing = cookieStore[url.host].orEmpty().associateBy { it.name }.toMutableMap()
+                            cookies.forEach { existing[it.name] = it }
+                            cookieStore[url.host] = existing.values.toList()
+                        }
                     }
-                }
 
-                override fun loadForRequest(url: HttpUrl): List<Cookie> {
-                    val now = System.currentTimeMillis()
-                    return cookieStore[url.host].orEmpty().filter { it.expiresAt >= now }
-                }
-            },
-        )
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .build()
+                    override fun loadForRequest(url: HttpUrl): List<Cookie> {
+                        val now = System.currentTimeMillis()
+                        return cookieStore[url.host].orEmpty().filter { it.expiresAt >= now }
+                    }
+                },
+            )
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
+    }
 
     suspend fun fetchArtistMedia(
         artistName: String,

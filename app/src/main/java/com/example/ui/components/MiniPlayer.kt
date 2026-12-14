@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
@@ -55,11 +56,14 @@ import coil.request.ImageRequest
 import com.example.R
 import com.example.model.AudioTrack
 import com.example.playback.PlaybackUiState
+import com.example.ui.theme.LocalAxiomGradientSpec
+import com.example.ui.theme.contrastingForeground
+import com.example.ui.theme.isVeryDark
 
 @Composable
 fun rememberLibraryBottomPadding(hasMiniPlayer: Boolean): Dp {
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    return navBarBottom + if (hasMiniPlayer) 132.dp else 28.dp
+    return navBarBottom + if (hasMiniPlayer) 96.dp else 20.dp
 }
 
 @Composable
@@ -140,6 +144,7 @@ fun MiniPlayer(
     modifier: Modifier = Modifier,
 ) {
     val track: AudioTrack? = playbackState.currentTrack
+
     AnimatedVisibility(
         visible = track != null,
         enter = slideInVertically { it } + fadeIn(),
@@ -154,11 +159,29 @@ fun MiniPlayer(
                 0f
             }
 
+            val gradientColors = LocalAxiomGradientSpec.current.rawColors
+            val allBlack = gradientColors.all { it.isVeryDark() }
+            val borderColors = if (allBlack) {
+                listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.14f))
+            } else if (gradientColors.size >= 2) {
+                gradientColors.map { it.copy(alpha = 0.55f) }
+            } else {
+                listOf(gradientColors.first().copy(alpha = 0.55f), gradientColors.first().copy(alpha = 0.35f))
+            }
+            val barColors = if (allBlack) {
+                listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
+            } else if (gradientColors.size >= 2) {
+                gradientColors
+            } else {
+                listOf(gradientColors.first(), gradientColors.first())
+            }
+            val buttonTint = barColors.first().contrastingForeground()
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Surface(
@@ -166,7 +189,7 @@ fun MiniPlayer(
                         .widthIn(max = 640.dp)
                         .fillMaxWidth()
                         .testTag("mini_player")
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(22.dp))
                         .pointerInput(Unit) {
                             val velocityTracker = VelocityTracker()
                             detectVerticalDragGestures(
@@ -185,19 +208,30 @@ fun MiniPlayer(
                             )
                         }
                         .clickable(onClick = onClick),
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
                     tonalElevation = 8.dp,
                     shadowElevation = 10.dp,
                     border = BorderStroke(
                         width = 1.dp,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
+                        brush = Brush.horizontalGradient(borderColors),
                     ),
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .then(
+                                    if (allBlack) {
+                                        Modifier
+                                    } else {
+                                        Modifier.background(
+                                            brush = Brush.horizontalGradient(
+                                                colors = barColors.map { it.copy(alpha = 0.14f) },
+                                            ),
+                                        )
+                                    },
+                                )
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -205,7 +239,7 @@ fun MiniPlayer(
                             TrackArtwork(
                                 albumArtUri = track.albumArtUri,
                                 title = track.title,
-                                modifier = Modifier.size(46.dp),
+                                modifier = Modifier.size(48.dp),
                                 cornerRadius = 12,
                             )
 
@@ -230,9 +264,12 @@ fun MiniPlayer(
                                 )
                             }
 
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primary,
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(Brush.linearGradient(barColors)),
+                                contentAlignment = Alignment.Center,
                             ) {
                                 IconButton(
                                     onClick = onTogglePlayPause,
@@ -249,7 +286,7 @@ fun MiniPlayer(
                                         contentDescription = stringResource(
                                             if (playbackState.isPlaying) R.string.cd_pause else R.string.cd_play,
                                         ),
-                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        tint = buttonTint,
                                     )
                                 }
                             }
@@ -259,13 +296,13 @@ fun MiniPlayer(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(3.dp)
-                                .background(MaterialTheme.colorScheme.outlineVariant),
+                                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
                         ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxHeight()
                                     .fillMaxWidth(fraction = progress)
-                                    .background(MaterialTheme.colorScheme.primary),
+                                    .background(Brush.horizontalGradient(barColors)),
                             )
                         }
                     }

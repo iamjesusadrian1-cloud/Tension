@@ -53,8 +53,11 @@ data class ImportedTrackEntity(
 data class UserPreferencesEntity(
     @PrimaryKey val id: Int = 1,
     val paletteName: String = AxiomThemePalette.NEON_VICE.name,
-    val customAccentArgb: Long? = null,
-    val savedCustomAccentArgb: Long? = 0xFFA855F7L,
+    val customAccentArgb: Long? = 0xFF000000L,
+    val savedCustomAccentArgb: Long? = 0xFF000000L,
+    val savedCustomSecondaryArgb: Long = 0xFFFF007FL,
+    val savedCustomTertiaryArgb: Long = 0xFF00E5FFL,
+    val customGradientColorCount: Int = 1,
     val playbackSpeed: Float = 1.0f,
     val pitchSemitones: Float = 0.0f,
     val sortOrder: String = SongSortOrder.ALPHABETICAL_AZ.name,
@@ -187,3 +190,16 @@ data class ArtistMediaEntity(
         return result
     }
 }
+
+@Entity(tableName = "cached_media_tracks")
+data class CachedMediaTrackEntity(
+    @PrimaryKey val contentUri: String,
+    val trackId: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val durationMs: Long,
+    val albumArtUri: String?,
+    val dateAddedMs: Long,
+    val sortOrderIndex: Int,
+)

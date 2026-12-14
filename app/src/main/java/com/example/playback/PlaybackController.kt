@@ -163,9 +163,14 @@ class PlaybackController(
 
         @OptIn(UnstableApi::class)
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
-            runCatching {
-                equalizerEngine.attachToSession(audioSessionId)
-                exoPlayer.setAuxEffectInfo(equalizerEngine.getAuxEffectInfo())
+            if (latestEqualizerState.enabled ||
+                latestEqualizerState.slowedReverbEnabled ||
+                equalizerEngine.engineType.value != DspEngineType.STANDBY
+            ) {
+                runCatching {
+                    equalizerEngine.attachToSession(audioSessionId)
+                    exoPlayer.setAuxEffectInfo(equalizerEngine.getAuxEffectInfo())
+                }
             }
         }
     }
@@ -184,16 +189,15 @@ class PlaybackController(
             .apply {
                 addListener(playerListener)
             }
-
-        attachInitialAudioSessionEffects()
     }
 
     @OptIn(UnstableApi::class)
-    private fun attachInitialAudioSessionEffects() {
+    fun ensureAudioEffectsAttached() {
         runCatching {
-            val initialSessionId = exoPlayer.audioSessionId
-            if (initialSessionId != C.AUDIO_SESSION_ID_UNSET && initialSessionId > 0) {
-                equalizerEngine.attachToSession(initialSessionId)
+            val sessionId = exoPlayer.audioSessionId
+            if (sessionId != C.AUDIO_SESSION_ID_UNSET && sessionId > 0) {
+                equalizerEngine.attachToSession(sessionId)
+                equalizerEngine.applySettings(latestEqualizerState)
                 exoPlayer.setAuxEffectInfo(equalizerEngine.getAuxEffectInfo())
             }
         }
@@ -539,12 +543,17 @@ class PlaybackController(
         latestEqualizerState = state
         slowedReverbEnabled = state.slowedReverbEnabled
         slowedSpeed = state.slowedSpeed.coerceIn(0.65f, 0.95f)
-        runCatching {
-            if (exoPlayer.audioSessionId != C.AUDIO_SESSION_ID_UNSET && exoPlayer.audioSessionId > 0) {
-                equalizerEngine.attachToSession(exoPlayer.audioSessionId)
+        val shouldAttach = state.enabled ||
+            state.slowedReverbEnabled ||
+            equalizerEngine.engineType.value != DspEngineType.STANDBY
+        if (shouldAttach) {
+            runCatching {
+                if (exoPlayer.audioSessionId != C.AUDIO_SESSION_ID_UNSET && exoPlayer.audioSessionId > 0) {
+                    equalizerEngine.attachToSession(exoPlayer.audioSessionId)
+                }
+                equalizerEngine.applySettings(state)
+                exoPlayer.setAuxEffectInfo(equalizerEngine.getAuxEffectInfo())
             }
-            equalizerEngine.applySettings(state)
-            exoPlayer.setAuxEffectInfo(equalizerEngine.getAuxEffectInfo())
         }
         applyStoredParameters()
     }

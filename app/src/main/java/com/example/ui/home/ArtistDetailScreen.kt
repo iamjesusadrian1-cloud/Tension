@@ -87,6 +87,8 @@ import com.example.ui.components.SongFastScroller
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.rememberLibraryBottomPadding
 import com.example.ui.components.rememberShouldShowFastScroller
+import com.example.ui.theme.LocalAxiomGradientSpec
+import com.example.ui.theme.axiomMainGradientBackground
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -136,7 +138,7 @@ fun ArtistDetailScreen(
     val bottomClearance = rememberLibraryBottomPadding(hasMiniPlayer)
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val heroHeight = statusBarTop + 264.dp
-    val backgroundColor = MaterialTheme.colorScheme.background
+    val backgroundColor = LocalAxiomGradientSpec.current.topColor
     val primaryColor = MaterialTheme.colorScheme.primary
     val resolvedAvatarBytes = artistMedia.avatarBytes ?: artist.avatarBytes
     val rawBannerBytes = artistMedia.bannerBytes
@@ -158,7 +160,7 @@ fun ArtistDetailScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(backgroundColor),
+            .axiomMainGradientBackground(),
         contentAlignment = Alignment.TopCenter,
     ) {
         LazyColumn(

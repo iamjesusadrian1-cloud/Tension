@@ -9,6 +9,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import com.example.data.local.ArtistMediaEntity
 import com.example.data.local.AxiomDatabase
+import com.example.data.local.CachedMediaTrackEntity
 import com.example.data.local.EqualizerSettingsEntity
 import com.example.data.local.FavoriteTrackEntity
 import com.example.data.local.ImportedTrackEntity
@@ -32,9 +33,13 @@ import kotlin.math.ceil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class AudioLibraryRepository(private val context: Context) {
@@ -49,12 +54,19 @@ class AudioLibraryRepository(private val context: Context) {
     private val trackOverrideDao = database.trackOverrideDao()
     private val knownTrackUriDao = database.knownTrackUriDao()
     private val artistMediaDao = database.artistMediaDao()
-    private val artistMediaFetcher = ArtistMediaFetcher(context)
+    private val cachedMediaTrackDao = database.cachedMediaTrackDao()
+    private val artistMediaFetcher: ArtistMediaFetcher by lazy { ArtistMediaFetcher(context) }
     private val extractedLyricsCache = ConcurrentHashMap<String, String>()
     private val discoveredLyricsUris = MutableStateFlow<Set<String>>(emptySet())
 
+    private val mediaScanMutex = Mutex()
+    @Volatile
+    private var lastCachedTracksSnapshot: List<AudioTrack>? = null
+
     private val mediaStoreTracks = MutableStateFlow<List<AudioTrack>>(emptyList())
     private val demoTracksFlow = MutableStateFlow<List<AudioTrack>>(emptyList())
+    private val _isInitialLibraryLoading = MutableStateFlow(false)
+    val isInitialLibraryLoading: StateFlow<Boolean> = _isInitialLibraryLoading.asStateFlow()
 
     val userPreferences: Flow<UserPreferencesEntity> = preferencesDao
         .observePreferences()
@@ -169,17 +181,91 @@ class AudioLibraryRepository(private val context: Context) {
         .observeEqualizerSettings()
         .map { it ?: EqualizerSettingsEntity() }
 
+    fun markInitialLoadingIfEmpty() {
+        if (mediaStoreTracks.value.isEmpty()) {
+            _isInitialLibraryLoading.value = true
+        }
+    }
+
+    suspend fun loadCachedLibraryIfNeeded(): Boolean = withContext(Dispatchers.IO) {
+        if (mediaStoreTracks.value.isNotEmpty()) {
+            _isInitialLibraryLoading.value = false
+            return@withContext true
+        }
+        val cached = runCatching { cachedMediaTrackDao.getAllCachedTracks() }
+            .getOrDefault(emptyList())
+        if (cached.isNotEmpty()) {
+            val mapped = cached.map { entity ->
+                AudioTrack(
+                    id = entity.trackId,
+                    contentUri = entity.contentUri,
+                    title = entity.title,
+                    artist = entity.artist,
+                    album = entity.album,
+                    durationMs = entity.durationMs,
+                    albumArtUri = entity.albumArtUri,
+                    dateAddedMs = entity.dateAddedMs,
+                )
+            }
+            lastCachedTracksSnapshot = mapped
+            if (mediaStoreTracks.value.isEmpty()) {
+                mediaStoreTracks.value = mapped
+            }
+            _isInitialLibraryLoading.value = false
+            return@withContext true
+        }
+        false
+    }
+
     /**
-     * Scans MediaStore audio tracks and returns the number of newly added tracks
+     * Scans MediaStore audio tracks progressively (emitting an early initial batch
+     * when no cache exists yet) and returns the number of newly added tracks
      * since the previous known baseline.
      */
-    suspend fun refreshMediaStore(): Int {
-        val loaded = withContext(Dispatchers.IO) {
-            queryMediaStoreTracks()
+    suspend fun refreshMediaStore(): Int = mediaScanMutex.withLock {
+        if (mediaStoreTracks.value.isEmpty()) {
+            val loadedFromCache = loadCachedLibraryIfNeeded()
+            if (!loadedFromCache && mediaStoreTracks.value.isEmpty()) {
+                _isInitialLibraryLoading.value = true
+            }
         }
-        mediaStoreTracks.value = loaded
-        return withContext(Dispatchers.IO) {
+        val hadTracksBeforeScan = mediaStoreTracks.value.isNotEmpty()
+        val loaded = withContext(Dispatchers.IO) {
+            queryMediaStoreTracksProgressive { partialBatch ->
+                if (!hadTracksBeforeScan) {
+                    mediaStoreTracks.value = partialBatch
+                    _isInitialLibraryLoading.value = false
+                }
+            }
+        }
+        if (mediaStoreTracks.value != loaded) {
+            mediaStoreTracks.value = loaded
+        }
+        _isInitialLibraryLoading.value = false
+        withContext(Dispatchers.IO) {
+            persistCachedMediaTracksIfChanged(loaded)
             detectAndRecordNewUris(loaded.map { it.contentUri })
+        }
+    }
+
+    private suspend fun persistCachedMediaTracksIfChanged(tracks: List<AudioTrack>) {
+        if (lastCachedTracksSnapshot == tracks) return
+        val entities = tracks.mapIndexed { index, track ->
+            CachedMediaTrackEntity(
+                contentUri = track.contentUri,
+                trackId = track.id,
+                title = track.title,
+                artist = track.artist,
+                album = track.album,
+                durationMs = track.durationMs,
+                albumArtUri = track.albumArtUri,
+                dateAddedMs = track.dateAddedMs,
+                sortOrderIndex = index,
+            )
+        }
+        runCatching {
+            cachedMediaTrackDao.replaceAll(entities)
+            lastCachedTracksSnapshot = tracks
         }
     }
 
@@ -844,6 +930,8 @@ class AudioLibraryRepository(private val context: Context) {
         private const val ARTIST_FETCH_COOLDOWN_MS = 12 * 60 * 60 * 1000L
         private const val ARTIST_MISSING_RETRY_COOLDOWN_MS = 20_000L
         private const val MAX_EXCLUDED_BANNER_HISTORY = 25
+        private const val INITIAL_PROGRESSIVE_BATCH_SIZE = 20
+        private const val SECONDARY_PROGRESSIVE_BATCH_SIZE = 120
 
         fun normalizeArtistKey(artistName: String): String = artistName.trim().lowercase()
     }
@@ -879,8 +967,12 @@ class AudioLibraryRepository(private val context: Context) {
         )
     }
 
-    private fun queryMediaStoreTracks(): List<AudioTrack> {
+    private fun queryMediaStoreTracksProgressive(
+        onBatchReady: (List<AudioTrack>) -> Unit = {},
+    ): List<AudioTrack> {
         val tracks = mutableListOf<AudioTrack>()
+        var emittedInitialBatch = false
+        var lastEmittedCount = 0
         val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
@@ -946,6 +1038,15 @@ class AudioLibraryRepository(private val context: Context) {
                             dateAddedMs = if (dateAddedSec > 0L) dateAddedSec * 1000L else 0L,
                         ),
                     )
+
+                    if (!emittedInitialBatch && tracks.size >= INITIAL_PROGRESSIVE_BATCH_SIZE) {
+                        emittedInitialBatch = true
+                        lastEmittedCount = tracks.size
+                        onBatchReady(tracks.toList())
+                    } else if (emittedInitialBatch && (tracks.size - lastEmittedCount) >= SECONDARY_PROGRESSIVE_BATCH_SIZE) {
+                        lastEmittedCount = tracks.size
+                        onBatchReady(tracks.toList())
+                    }
                 }
             }
         }

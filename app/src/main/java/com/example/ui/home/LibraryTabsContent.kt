@@ -346,7 +346,7 @@ fun PlaylistsTabView(
                         .clickable { showCreateDialog = true }
                         .testTag("new_playlist_card"),
                     shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.58f),
                     border = BorderStroke(
                         width = 1.dp,
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
@@ -421,7 +421,7 @@ fun PlaylistsTabView(
                         .clip(RoundedCornerShape(22.dp))
                         .clickable { onSelectPlaylist(playlist.id) },
                     shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.60f),
                     border = BorderStroke(
                         width = 1.dp,
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
@@ -545,7 +545,7 @@ fun ArtistsTabView(
                         .clip(RoundedCornerShape(22.dp))
                         .clickable { onArtistClick(group) },
                     shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.60f),
                     border = BorderStroke(
                         width = 1.dp,
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
@@ -755,8 +755,8 @@ fun AlbumsTabView(
                         .clip(RoundedCornerShape(16.dp))
                         .clickable { selectedAlbumName = group.name },
                     shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.58f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f)),
                 ) {
                     Row(
                         modifier = Modifier
@@ -812,7 +812,7 @@ private fun SmartPlaylistCard(
             .clickable(onClick = onClick)
             .testTag(testTag),
         shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.60f),
         border = BorderStroke(
             width = 1.dp,
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
@@ -954,7 +954,7 @@ private fun SimpleEmptyTabState(
         Surface(
             modifier = Modifier.size(64.dp),
             shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surface,
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.62f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
         ) {
             Box(contentAlignment = Alignment.Center) {

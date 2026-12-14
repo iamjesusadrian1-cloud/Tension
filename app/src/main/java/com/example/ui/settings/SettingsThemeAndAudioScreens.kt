@@ -44,7 +44,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,14 +61,19 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AudioSettingsState
 import com.example.ui.theme.AxiomThemePalette
+import com.example.ui.theme.buildAxiomMainGradientSpec
+import com.example.ui.theme.contrastingForeground
+import com.example.ui.theme.isVeryDark
 import java.util.Locale
 import kotlin.math.roundToInt
 
 private val QuickAccentSwatches = listOf(
+    Color(0xFF000000),
     Color(0xFFFF007F),
     Color(0xFF007AFF),
     Color(0xFFFF5E00),
@@ -80,13 +87,27 @@ fun ThemeSettingsSubScreen(
     activePalette: AxiomThemePalette,
     customAccent: Color?,
     savedCustomAccent: Color,
+    customGradientColorCount: Int,
+    savedCustomGradientColors: List<Color>,
     onSelectPalette: (AxiomThemePalette) -> Unit,
     onSelectCustomTheme: () -> Unit,
     onCustomAccentChange: (Color) -> Unit,
+    onCustomGradientColorChange: (Int, Color) -> Unit,
+    onCustomGradientCountChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isCustomActive = customAccent != null
-    val displayedCustomColor = customAccent ?: savedCustomAccent
+    val normalizedCount = customGradientColorCount.coerceIn(1, 3)
+    val threeSlots = remember(savedCustomGradientColors, savedCustomAccent) {
+        listOf(
+            savedCustomGradientColors.getOrElse(0) { savedCustomAccent },
+            savedCustomGradientColors.getOrElse(1) { Color(0xFFFF007F) },
+            savedCustomGradientColors.getOrElse(2) { Color(0xFF00E5FF) },
+        )
+    }
+    val activeCustomGradient = remember(threeSlots, normalizedCount) {
+        threeSlots.take(normalizedCount)
+    }
 
     LazyColumn(
         modifier = modifier
@@ -111,7 +132,7 @@ fun ThemeSettingsSubScreen(
             }
         }
 
-        // 3 Preset Palettes + 4th Dedicated Custom Color Option
+        // 3 Preset Palettes + 4th Dedicated Custom Gradient Option
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 AxiomThemePalette.entries.forEach { palette ->
@@ -123,7 +144,7 @@ fun ThemeSettingsSubScreen(
                 }
 
                 CustomThemeSelectionCard(
-                    customColor = displayedCustomColor,
+                    customColors = activeCustomGradient,
                     isSelected = isCustomActive,
                     onClick = onSelectCustomTheme,
                 )
@@ -155,9 +176,16 @@ fun ThemeSettingsSubScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
-                AccentColorPicker(
-                    selectedColor = displayedCustomColor,
-                    onColorSelected = onCustomAccentChange,
+                CustomGradientColorPicker(
+                    allThreeSlots = threeSlots,
+                    colorCount = normalizedCount,
+                    onColorCountChange = onCustomGradientCountChange,
+                    onSlotColorChange = { index, color ->
+                        if (index == 0) {
+                            onCustomAccentChange(color)
+                        }
+                        onCustomGradientColorChange(index, color)
+                    },
                 )
             }
         }
@@ -191,8 +219,8 @@ fun AudioSettingsSubScreen(
                     .fillMaxWidth()
                     .testTag("audio_crossfade_card"),
                 shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.64f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
             ) {
                 Column(
                     modifier = Modifier
@@ -303,8 +331,8 @@ fun AudioSettingsSubScreen(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.64f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
             ) {
                 Column(
                     modifier = Modifier
@@ -357,7 +385,7 @@ fun AudioSettingsSubScreen(
                     .clickable(onClick = onOpenEqualizer)
                     .testTag("audio_open_eq_button"),
                 shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surface,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.64f),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
             ) {
                 Row(
@@ -452,6 +480,9 @@ private fun PaletteSelectionCard(
     isSelected: Boolean,
     onClick: () -> Unit,
 ) {
+    val paletteColors = remember(palette) { palette.gradientColors() }
+    val gradientSpec = remember(paletteColors) { buildAxiomMainGradientSpec(paletteColors) }
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -459,15 +490,33 @@ private fun PaletteSelectionCard(
             .clickable(onClick = onClick)
             .testTag("palette_card_${palette.name}"),
         shape = RoundedCornerShape(18.dp),
-        color = palette.surfaceHex,
+        color = palette.surfaceHex.copy(alpha = 0.78f),
         border = BorderStroke(
             width = if (isSelected) 2.dp else 1.dp,
-            color = if (isSelected) palette.accentHex else MaterialTheme.colorScheme.outlineVariant,
+            brush = if (isSelected) {
+                Brush.horizontalGradient(paletteColors)
+            } else {
+                Brush.horizontalGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    ),
+                )
+            },
         ),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(
+                    brush = Brush.horizontalGradient(
+                        listOf(
+                            gradientSpec.topColor.copy(alpha = 0.45f),
+                            gradientSpec.midColor.copy(alpha = 0.35f),
+                            gradientSpec.bottomColor.copy(alpha = 0.45f),
+                        ),
+                    ),
+                )
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -476,20 +525,27 @@ private fun PaletteSelectionCard(
                 horizontalArrangement = Arrangement.spacedBy((-6).dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ColorDot(color = palette.backgroundHex)
-                ColorDot(color = palette.surfaceHex)
                 ColorDot(color = palette.accentHex)
+                ColorDot(color = palette.secondaryColor)
+                ColorDot(color = palette.tertiaryColor)
             }
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     text = palette.displayName,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.65f)
+                        .height(5.dp)
+                        .clip(CircleShape)
+                        .background(Brush.horizontalGradient(paletteColors)),
                 )
             }
 
@@ -507,10 +563,24 @@ private fun PaletteSelectionCard(
 
 @Composable
 private fun CustomThemeSelectionCard(
-    customColor: Color,
+    customColors: List<Color>,
     isSelected: Boolean,
     onClick: () -> Unit,
 ) {
+    val displayDots = customColors.ifEmpty { listOf(Color(0xFF000000)) }
+    val allVeryDark = displayDots.all { it.isVeryDark() }
+    val brushColors = if (displayDots.size >= 2) {
+        displayDots
+    } else {
+        listOf(displayDots[0], displayDots[0])
+    }
+    val gradientSpec = remember(displayDots) { buildAxiomMainGradientSpec(displayDots) }
+    val summaryText = when (displayDots.size) {
+        1 -> stringResource(R.string.settings_custom_gradient_1_summary)
+        2 -> stringResource(R.string.settings_custom_gradient_2_summary)
+        else -> stringResource(R.string.settings_custom_gradient_3_summary)
+    }
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -518,30 +588,60 @@ private fun CustomThemeSelectionCard(
             .clickable(onClick = onClick)
             .testTag("palette_card_CUSTOM"),
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
         border = BorderStroke(
             width = if (isSelected) 2.dp else 1.dp,
-            color = if (isSelected) customColor else MaterialTheme.colorScheme.outlineVariant,
+            brush = if (isSelected) {
+                if (allVeryDark) {
+                    val whiteStroke = Color.White.copy(alpha = 0.55f)
+                    Brush.horizontalGradient(listOf(whiteStroke, whiteStroke))
+                } else {
+                    Brush.horizontalGradient(brushColors)
+                }
+            } else {
+                Brush.horizontalGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    ),
+                )
+            },
         ),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(
+                    if (allVeryDark) {
+                        Modifier.background(displayDots.first().copy(alpha = 0.85f))
+                    } else {
+                        Modifier.background(
+                            brush = Brush.horizontalGradient(
+                                listOf(
+                                    gradientSpec.topColor.copy(alpha = 0.42f),
+                                    gradientSpec.midColor.copy(alpha = 0.34f),
+                                    gradientSpec.bottomColor.copy(alpha = 0.42f),
+                                ),
+                            ),
+                        )
+                    },
+                )
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(customColor)
-                    .border(2.dp, Color.White.copy(alpha = 0.55f), CircleShape),
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy((-6).dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                displayDots.forEach { dotColor ->
+                    ColorDot(color = dotColor)
+                }
+            }
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Text(
                     text = stringResource(R.string.settings_custom_theme_name),
@@ -550,9 +650,23 @@ private fun CustomThemeSelectionCard(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = stringResource(R.string.settings_custom_theme_subtitle),
+                    text = summaryText,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.65f)
+                        .height(5.dp)
+                        .clip(CircleShape)
+                        .background(Brush.horizontalGradient(brushColors))
+                        .then(
+                            if (allVeryDark) {
+                                Modifier.border(0.8.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                            } else {
+                                Modifier
+                            },
+                        ),
                 )
             }
 
@@ -560,7 +674,7 @@ private fun CustomThemeSelectionCard(
                 Icon(
                     imageVector = Icons.Rounded.CheckCircle,
                     contentDescription = null,
-                    tint = customColor,
+                    tint = if (allVeryDark) MaterialTheme.colorScheme.primary else displayDots.first(),
                     modifier = Modifier.size(24.dp),
                 )
             }
@@ -575,17 +689,37 @@ private fun ColorDot(color: Color) {
             .size(24.dp)
             .clip(CircleShape)
             .background(color)
-            .border(1.5.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+            .border(1.5.dp, Color.White.copy(alpha = 0.42f), CircleShape),
     )
 }
 
 @Composable
-private fun AccentColorPicker(
-    selectedColor: Color,
-    onColorSelected: (Color) -> Unit,
+private fun CustomGradientColorPicker(
+    allThreeSlots: List<Color>,
+    colorCount: Int,
+    onColorCountChange: (Int) -> Unit,
+    onSlotColorChange: (Int, Color) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val initialHsv = remember(selectedColor) {
+    var selectedSlotIndex by remember { mutableIntStateOf(0) }
+    val clampedSlot = selectedSlotIndex.coerceIn(0, (colorCount - 1).coerceAtLeast(0))
+    LaunchedEffect(colorCount) {
+        if (selectedSlotIndex >= colorCount) {
+            selectedSlotIndex = (colorCount - 1).coerceAtLeast(0)
+        }
+    }
+
+    val activeColors = allThreeSlots.take(colorCount.coerceIn(1, 3))
+    val activeBrushColors = if (activeColors.size >= 2) {
+        activeColors
+    } else {
+        listOf(activeColors[0], activeColors[0])
+    }
+    val allBlack = activeColors.all { it.isVeryDark() }
+    val selectedColor = activeColors[clampedSlot]
+    val previewSpec = remember(activeColors) { buildAxiomMainGradientSpec(activeColors) }
+
+    val initialHsv = remember(selectedColor, clampedSlot) {
         val hsv = FloatArray(3)
         android.graphics.Color.colorToHSV(selectedColor.toArgb(), hsv)
         hsv
@@ -595,7 +729,7 @@ private fun AccentColorPicker(
     var saturation by remember { mutableFloatStateOf(initialHsv[1]) }
     var value by remember { mutableFloatStateOf(initialHsv[2]) }
 
-    LaunchedEffect(selectedColor) {
+    LaunchedEffect(selectedColor, clampedSlot) {
         val hsv = FloatArray(3)
         android.graphics.Color.colorToHSV(selectedColor.toArgb(), hsv)
         hue = hsv[0]
@@ -603,13 +737,16 @@ private fun AccentColorPicker(
         value = hsv[2]
     }
 
+    val latestSlotIndex by rememberUpdatedState(clampedSlot)
+    val latestOnSlotColorChange by rememberUpdatedState(onSlotColorChange)
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("accent_color_picker"),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.68f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
     ) {
         Column(
             modifier = Modifier
@@ -617,6 +754,215 @@ private fun AccentColorPicker(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            // 1, 2 or 3 Colors Toggle Section
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_gradient_count_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(1, 2, 3).forEach { countOption ->
+                        val isOptionSelected = colorCount == countOption
+                        val optionText = when (countOption) {
+                            1 -> stringResource(R.string.settings_gradient_one_color)
+                            2 -> stringResource(R.string.settings_gradient_two_colors)
+                            else -> stringResource(R.string.settings_gradient_three_colors)
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onColorCountChange(countOption) }
+                                .testTag("custom_gradient_${countOption}_colors_btn"),
+                            shape = RoundedCornerShape(12.dp),
+                            color = when {
+                                isOptionSelected && allBlack -> Color(0xFF1E1E26)
+                                isOptionSelected -> Color.Transparent
+                                else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+                            },
+                            border = when {
+                                isOptionSelected && allBlack -> BorderStroke(1.5.dp, Color.White.copy(alpha = 0.72f))
+                                isOptionSelected -> null
+                                else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            },
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .then(
+                                        if (isOptionSelected && !allBlack) {
+                                            Modifier.background(Brush.horizontalGradient(activeBrushColors))
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = optionText,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = when {
+                                        isOptionSelected && allBlack -> Color.White
+                                        isOptionSelected -> activeColors.first().contrastingForeground()
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Live Gradient Preview Banner
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .then(
+                        if (allBlack) {
+                            Modifier
+                                .background(activeColors.first())
+                                .border(
+                                    width = 1.dp,
+                                    color = Color.White.copy(alpha = 0.35f),
+                                    shape = RoundedCornerShape(16.dp),
+                                )
+                        } else {
+                            Modifier
+                                .background(
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(
+                                            previewSpec.topColor,
+                                            previewSpec.midColor,
+                                            previewSpec.bottomColor,
+                                        ),
+                                    ),
+                                )
+                                .background(
+                                    brush = Brush.horizontalGradient(
+                                        colors = activeBrushColors.map { it.copy(alpha = 0.42f) },
+                                    ),
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    brush = Brush.horizontalGradient(activeBrushColors.map { it.copy(alpha = 0.7f) }),
+                                    shape = RoundedCornerShape(16.dp),
+                                )
+                        },
+                    )
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .testTag("custom_gradient_preview"),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_gradient_preview_label),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        activeColors.forEach { slotColor ->
+                            Box(
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(slotColor)
+                                    .border(1.dp, Color.White.copy(alpha = 0.7f), CircleShape),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Color 1 / (Color 2) / (Color 3) Selector Pills
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                activeColors.forEachIndexed { index, slotColor ->
+                    val isSlotSelected = index == clampedSlot
+                    val isSlotVeryDark = slotColor.isVeryDark()
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 56.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { selectedSlotIndex = index }
+                            .testTag("custom_gradient_slot_$index"),
+                        shape = RoundedCornerShape(14.dp),
+                        color = when {
+                            isSlotSelected && isSlotVeryDark -> Color.White.copy(alpha = 0.14f)
+                            isSlotSelected -> slotColor.copy(alpha = 0.22f)
+                            else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.64f)
+                        },
+                        border = BorderStroke(
+                            width = if (isSlotSelected) 2.dp else 1.dp,
+                            color = when {
+                                isSlotSelected && isSlotVeryDark -> Color.White.copy(alpha = 0.72f)
+                                isSlotSelected -> slotColor
+                                else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f)
+                            },
+                        ),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(slotColor)
+                                    .border(
+                                        width = 1.5.dp,
+                                        color = Color.White.copy(alpha = if (isSlotSelected) 0.9f else 0.4f),
+                                        shape = CircleShape,
+                                    ),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.settings_gradient_slot_label, index + 1),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = slotColor.toHexLabel(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // HSV Saturation / Value Box
             val huePureColor = Color.hsv(hue.coerceIn(0f, 360f), 1f, 1f)
             Box(
                 modifier = Modifier
@@ -629,7 +975,7 @@ private fun AccentColorPicker(
                             val newVal = (1f - (offset.y / size.height)).coerceIn(0f, 1f)
                             saturation = newSat
                             value = newVal
-                            onColorSelected(Color.hsv(hue, newSat, newVal))
+                            latestOnSlotColorChange(latestSlotIndex, Color.hsv(hue, newSat, newVal))
                         }
                     }
                     .pointerInput(Unit) {
@@ -639,7 +985,7 @@ private fun AccentColorPicker(
                             val newVal = (1f - (change.position.y / size.height)).coerceIn(0f, 1f)
                             saturation = newSat
                             value = newVal
-                            onColorSelected(Color.hsv(hue, newSat, newVal))
+                            latestOnSlotColorChange(latestSlotIndex, Color.hsv(hue, newSat, newVal))
                         }
                     }
                     .testTag("color_picker_sv_box"),
@@ -664,6 +1010,7 @@ private fun AccentColorPicker(
                 }
             }
 
+            // Hue Spectrum Slider
             val hueSpectrum = remember {
                 listOf(
                     Color(0xFFFF0000),
@@ -684,7 +1031,7 @@ private fun AccentColorPicker(
                         detectTapGestures { offset ->
                             val newHue = ((offset.x / size.width) * 360f).coerceIn(0f, 360f)
                             hue = newHue
-                            onColorSelected(Color.hsv(newHue, saturation, value))
+                            latestOnSlotColorChange(latestSlotIndex, Color.hsv(newHue, saturation, value))
                         }
                     }
                     .pointerInput(Unit) {
@@ -692,7 +1039,7 @@ private fun AccentColorPicker(
                             change.consume()
                             val newHue = ((change.position.x / size.width) * 360f).coerceIn(0f, 360f)
                             hue = newHue
-                            onColorSelected(Color.hsv(newHue, saturation, value))
+                            latestOnSlotColorChange(latestSlotIndex, Color.hsv(newHue, saturation, value))
                         }
                     }
                     .testTag("color_picker_hue_bar"),
@@ -709,6 +1056,7 @@ private fun AccentColorPicker(
                 }
             }
 
+            // Quick Swatches + Selected Slot Hex Badge
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -730,7 +1078,7 @@ private fun AccentColorPicker(
                                     color = if (isCurrent) Color.White else Color.White.copy(alpha = 0.25f),
                                     shape = CircleShape,
                                 )
-                                .clickable { onColorSelected(swatch) },
+                                .clickable { latestOnSlotColorChange(latestSlotIndex, swatch) },
                         )
                     }
                 }
@@ -738,7 +1086,14 @@ private fun AccentColorPicker(
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, selectedColor.copy(alpha = 0.6f)),
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (selectedColor.isVeryDark()) {
+                            Color.White.copy(alpha = 0.38f)
+                        } else {
+                            selectedColor.copy(alpha = 0.6f)
+                        },
+                    ),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -749,7 +1104,14 @@ private fun AccentColorPicker(
                             modifier = Modifier
                                 .size(12.dp)
                                 .clip(CircleShape)
-                                .background(selectedColor),
+                                .background(selectedColor)
+                                .then(
+                                    if (selectedColor.isVeryDark()) {
+                                        Modifier.border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
                         )
                         Text(
                             text = selectedColor.toHexLabel(),

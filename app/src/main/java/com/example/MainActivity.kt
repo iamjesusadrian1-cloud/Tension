@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -61,6 +62,7 @@ import com.example.ui.player.PlayerSleepTimerSheet
 import com.example.ui.player.RingtonePermissionDialog
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.theme.AxiomPlayerTheme
+import com.example.ui.theme.axiomMainGradientBackground
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -78,6 +80,11 @@ class MainActivity : ComponentActivity() {
             val snackbarHostState = remember { SnackbarHostState() }
             val coroutineScope = rememberCoroutineScope()
             val context = LocalContext.current
+
+            LaunchedEffect(Unit) {
+                withFrameNanos { }
+                homeViewModel.warmUpPlaybackRuntime()
+            }
 
             var audioSheetState by remember { mutableStateOf<AudioSheetState?>(null) }
             var showPlayerMoreMenu by remember { mutableStateOf(false) }
@@ -166,11 +173,22 @@ class MainActivity : ComponentActivity() {
                 else -> uiState.currentDestination
             }
 
+            val activeCustomGradient = if (uiState.customAccent != null) {
+                uiState.savedCustomGradientColors.take(uiState.customGradientColorCount)
+            } else {
+                null
+            }
+
             AxiomPlayerTheme(
                 palette = uiState.activePalette,
                 customAccent = uiState.customAccent,
+                customGradientColors = activeCustomGradient,
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .axiomMainGradientBackground(),
+                ) {
                     // Base browse layer (always stays mounted behind rising MiniPlayer / Full Player)
                     AnimatedContent(
                         targetState = underlyingDestination,
@@ -500,6 +518,8 @@ class MainActivity : ComponentActivity() {
                             activePalette = uiState.activePalette,
                             customAccent = uiState.customAccent,
                             savedCustomAccent = uiState.savedCustomAccent,
+                            customGradientColorCount = uiState.customGradientColorCount,
+                            savedCustomGradientColors = uiState.savedCustomGradientColors,
                             audioSettings = uiState.audioSettings,
                             notificationSettings = uiState.notificationSettings,
                             sleepTimer = uiState.sleepTimer,
@@ -510,6 +530,8 @@ class MainActivity : ComponentActivity() {
                             onSelectPalette = homeViewModel::selectPalette,
                             onSelectCustomTheme = homeViewModel::selectCustomTheme,
                             onCustomAccentChange = homeViewModel::updateCustomAccent,
+                            onCustomGradientColorChange = homeViewModel::updateCustomGradientColor,
+                            onCustomGradientCountChange = homeViewModel::setCustomGradientColorCount,
                             onCrossfadeChange = homeViewModel::updateCrossfadeSeconds,
                             onGaplessChange = homeViewModel::setGaplessEnabled,
                             onVolumeNormalizationChange = homeViewModel::setVolumeNormalization,
@@ -798,7 +820,7 @@ class MainActivity : ComponentActivity() {
     private fun handleOpenPlayerIntent(intent: Intent?) {
         if (intent?.getBooleanExtra(EXTRA_OPEN_PLAYER, false) == true) {
             intent.removeExtra(EXTRA_OPEN_PLAYER)
-            if (com.example.playback.PlaybackRuntime.getController(this).playbackState.value.currentTrack != null) {
+            if (com.example.playback.PlaybackRuntime.playbackState.value.currentTrack != null) {
                 homeViewModel.navigateTo(AxiomDestination.PLAYER)
             }
         }
