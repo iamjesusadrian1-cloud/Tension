@@ -134,7 +134,16 @@ object PlaybackRuntime {
 
     fun ensurePlaybackServiceConnected(context: Context) {
         val appContext = context.applicationContext
-        if (connectedMediaController?.isConnected == true) return
+        if (connectedMediaController?.isConnected == true) {
+            if (AxiomPlaybackService.isServiceActive()) {
+                if (_playbackState.value.currentTrack != null && latestNotificationSettings.notifyPlaybackStatus) {
+                    AxiomPlaybackService.syncActiveNotification(appContext)
+                }
+                return
+            }
+            connectedMediaController = null
+            mediaControllerFuture = null
+        }
         if (isConnectingMediaController) return
         isConnectingMediaController = true
         runCatching {
@@ -159,6 +168,9 @@ object PlaybackRuntime {
                     isConnectingMediaController = false
                     runCatching {
                         connectedMediaController = future.get()
+                        if (_playbackState.value.currentTrack != null && latestNotificationSettings.notifyPlaybackStatus) {
+                            AxiomPlaybackService.syncActiveNotification(appContext)
+                        }
                     }.onFailure {
                         connectedMediaController = null
                         mediaControllerFuture = null
@@ -181,6 +193,15 @@ object PlaybackRuntime {
 
     fun updateNotificationSettings(settings: NotificationSettingsState) {
         latestNotificationSettings = settings
+    }
+
+    fun isPlaybackNotificationEnabled(): Boolean = latestNotificationSettings.notifyPlaybackStatus
+
+    fun onNotificationPermissionGranted(context: Context) {
+        val appContext = context.applicationContext
+        if (_playbackState.value.currentTrack != null && latestNotificationSettings.notifyPlaybackStatus) {
+            AxiomPlaybackService.syncActiveNotification(appContext)
+        }
     }
 
     fun toggleCurrentTrackFavorite(context: Context) {
@@ -366,6 +387,9 @@ object PlaybackRuntime {
                 .collect { (track, _, isFavorite) ->
                     if (track != null) {
                         saveLastTrackSnapshot(appContext, track, isFavorite)
+                        if (latestNotificationSettings.notifyPlaybackStatus) {
+                            AxiomPlaybackService.syncActiveNotification(appContext)
+                        }
                     }
                     AxiomPlaybackService.updateFavoriteIcon(isFavorite)
                     AxiomPlayerWidgetProvider.requestUpdate(appContext)

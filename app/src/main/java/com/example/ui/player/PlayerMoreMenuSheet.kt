@@ -20,10 +20,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.ArrowCircleDown
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
@@ -74,9 +76,11 @@ fun PlayerMoreMenuSheet(
     pitchSemitones: Float,
     sleepTimer: SleepTimerState,
     powerSavingModeEnabled: Boolean,
+    lyricsStatusBadge: String? = null,
     onEditTrack: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onShare: () -> Unit,
+    onOpenLyricsSettings: () -> Unit,
     onOpenSpeedControls: () -> Unit,
     onSetAsRingtone: () -> Unit,
     onOpenSleepTimer: () -> Unit,
@@ -191,6 +195,17 @@ fun PlayerMoreMenuSheet(
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+            )
+
+            PlayerMenuActionRow(
+                icon = Icons.Rounded.Lyrics,
+                label = stringResource(R.string.player_menu_lyrics_settings),
+                trailingBadge = lyricsStatusBadge,
+                testTag = "player_menu_lyrics_settings",
+                onClick = {
+                    onDismiss()
+                    onOpenLyricsSettings()
+                },
             )
 
             val speedBadge = if (abs(playbackSpeed - 1.0f) > 0.02f || abs(pitchSemitones) > 0.05f) {
@@ -341,6 +356,152 @@ private fun PlayerMenuActionRow(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LyricsSettingsBottomSheet(
+    track: AudioTrack,
+    hasLyrics: Boolean,
+    lyricsStatusLabel: String,
+    onOpenEditor: () -> Unit,
+    onImportLrcFile: () -> Unit,
+    onDeleteLyrics: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.testTag("lyrics_settings_sheet"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Lyrics,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.player_menu_lyrics_settings),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "${track.title} · $lyricsStatusLabel",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            LyricsSettingsActionCard(
+                icon = Icons.Rounded.Edit,
+                title = stringResource(R.string.lyrics_settings_edit_title),
+                subtitle = stringResource(R.string.lyrics_settings_edit_subtitle),
+                tint = MaterialTheme.colorScheme.primary,
+                testTag = "lyrics_edit_button",
+                onClick = {
+                    onDismiss()
+                    onOpenEditor()
+                },
+            )
+
+            LyricsSettingsActionCard(
+                icon = Icons.Rounded.ArrowCircleDown,
+                title = stringResource(R.string.lyrics_settings_import_title),
+                subtitle = stringResource(R.string.lyrics_settings_import_subtitle),
+                tint = MaterialTheme.colorScheme.onSurface,
+                testTag = "lyrics_import_button",
+                onClick = {
+                    onDismiss()
+                    onImportLrcFile()
+                },
+            )
+
+            LyricsSettingsActionCard(
+                icon = Icons.Rounded.DeleteOutline,
+                title = stringResource(R.string.lyrics_settings_delete_title),
+                subtitle = stringResource(R.string.lyrics_settings_delete_subtitle),
+                tint = if (hasLyrics) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                enabled = hasLyrics,
+                testTag = "lyrics_delete_button",
+                onClick = {
+                    onDismiss()
+                    onDeleteLyrics()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun LyricsSettingsActionCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    tint: Color,
+    testTag: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 56.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .testTag(testTag),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(22.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
                 )
             }
         }

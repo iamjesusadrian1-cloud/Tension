@@ -1,7 +1,6 @@
 package com.example.ui.player
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -11,12 +10,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -28,10 +31,13 @@ import com.example.playback.PlaybackUiState
 import com.example.ui.components.MiniPlayer
 import kotlinx.coroutines.launch
 
+private val PlayerSheetRoundedShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+
 @Composable
 fun InteractivePlayerHost(
     isPlayerExpanded: Boolean,
     showMiniPlayer: Boolean,
+    showBottomNavBar: Boolean = false,
     playbackState: PlaybackUiState,
     isFavorite: Boolean,
     equalizerEnabled: Boolean,
@@ -63,9 +69,25 @@ fun InteractivePlayerHost(
     if (playbackState.currentTrack == null) return
 
     val coroutineScope = rememberCoroutineScope()
-    val expansion = remember { Animatable(if (isPlayerExpanded) 1f else 0f) }
+    // Start at 0f so even the very first song tapped animates smoothly from the bottom into full player
+    val expansion = remember { Animatable(0f) }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
+
+    val playerSpringSpec = remember {
+        spring<Float>(
+            dampingRatio = 0.85f,
+            stiffness = 360f,
+        )
+    }
+
+    // Read Animatable value via derivedStateOf so expansion only recomposes at visibility boundaries,
+    // keeping all 60/120fps motion purely on GPU graphicsLayer transforms.
+    val currentShowMiniPlayer by rememberUpdatedState(showMiniPlayer)
+    val showScrim by remember { derivedStateOf { expansion.value > 0.004f } }
+    val showMini by remember { derivedStateOf { currentShowMiniPlayer && expansion.value < 0.45f } }
+    val showFull by remember { derivedStateOf { expansion.value > 0.004f } }
+    val useRoundedTop by remember { derivedStateOf { expansion.value < 0.992f } }
 
     LaunchedEffect(isPlayerExpanded) {
         if (isPlayerExpanded) {
@@ -76,10 +98,7 @@ fun InteractivePlayerHost(
         if (expansion.targetValue != target || kotlin.math.abs(expansion.value - target) > 0.001f) {
             expansion.animateTo(
                 targetValue = target,
-                animationSpec = spring(
-                    dampingRatio = 0.86f,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
+                animationSpec = playerSpringSpec,
             )
         }
     }
@@ -87,40 +106,44 @@ fun InteractivePlayerHost(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val containerHeightPx = with(density) { maxHeight.toPx().coerceAtLeast(1f) }
-        val progress = expansion.value.coerceIn(0f, 1f)
 
-        // Interactive dim scrim behind the rising/falling player sheet
-        if (progress > 0.004f) {
+        // Interactive dim scrim driven purely by graphicsLayer alpha (no per-frame Color allocation)
+        if (showScrim) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.6f * progress)),
+                    .graphicsLayer {
+                        alpha = expansion.value.coerceIn(0f, 1f) * 0.62f
+                    }
+                    .background(Color.Black),
             )
         }
 
-        // Docked MiniPlayer with upward swipe-to-open gesture
-        if (showMiniPlayer && progress < 0.45f) {
-            val miniAlpha = (1f - progress / 0.34f).coerceIn(0f, 1f)
+        // Docked MiniPlayer with upward swipe-to-open gesture and subtle GPU sink/fade
+        if (showMini) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .graphicsLayer {
-                        alpha = miniAlpha
-                        translationY = progress * 72f
+                        val p = expansion.value.coerceIn(0f, 1f)
+                        alpha = (1f - p / 0.32f).coerceIn(0f, 1f)
+                        translationY = p * 72f
+                        val s = 1f - (p * 0.06f)
+                        scaleX = s
+                        scaleY = s
                     },
             ) {
                 MiniPlayer(
                     playbackState = playbackState,
                     onTogglePlayPause = onTogglePlayPause,
+                    onSkipNext = onSkipNext,
+                    bottomBarHeightOffset = if (showBottomNavBar) 74.dp else 0.dp,
                     onClick = {
                         onExpandPlayer()
                         coroutineScope.launch {
                             expansion.animateTo(
                                 targetValue = 1f,
-                                animationSpec = spring(
-                                    dampingRatio = 0.86f,
-                                    stiffness = Spring.StiffnessMediumLow,
-                                ),
+                                animationSpec = playerSpringSpec,
                             )
                         }
                     },
@@ -141,10 +164,7 @@ fun InteractivePlayerHost(
                         coroutineScope.launch {
                             expansion.animateTo(
                                 targetValue = if (shouldExpand) 1f else 0f,
-                                animationSpec = spring(
-                                    dampingRatio = 0.86f,
-                                    stiffness = Spring.StiffnessMediumLow,
-                                ),
+                                animationSpec = playerSpringSpec,
                             )
                         }
                     },
@@ -152,17 +172,22 @@ fun InteractivePlayerHost(
             }
         }
 
-        // Full Player sheet rising/collapsing interactively over the screen
-        if (progress > 0.004f) {
-            val topCornerDp = ((1f - progress) * 32f).dp
+        // Full Player sheet expanding/collapsing smoothly like a card on the GPU RenderNode
+        if (showFull) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        translationY = (1f - progress) * containerHeightPx
-                        alpha = (progress * 4.5f).coerceIn(0f, 1f)
-                    }
-                    .clip(RoundedCornerShape(topStart = topCornerDp, topEnd = topCornerDp)),
+                        val p = expansion.value.coerceIn(0f, 1f)
+                        translationY = (1f - p) * containerHeightPx * 0.65f
+                        val cardScale = 0.88f + (0.12f * p)
+                        scaleX = cardScale
+                        scaleY = cardScale
+                        transformOrigin = TransformOrigin(0.5f, 0.92f)
+                        alpha = (p * 3.2f).coerceIn(0f, 1f)
+                        shape = if (useRoundedTop) PlayerSheetRoundedShape else RectangleShape
+                        clip = useRoundedTop
+                    },
             ) {
                 PlayerScreen(
                     playbackState = playbackState,
@@ -178,10 +203,7 @@ fun InteractivePlayerHost(
                         coroutineScope.launch {
                             expansion.animateTo(
                                 targetValue = 0f,
-                                animationSpec = spring(
-                                    dampingRatio = 0.86f,
-                                    stiffness = Spring.StiffnessMediumLow,
-                                ),
+                                animationSpec = playerSpringSpec,
                             )
                         }
                     },
@@ -202,10 +224,7 @@ fun InteractivePlayerHost(
                         coroutineScope.launch {
                             expansion.animateTo(
                                 targetValue = if (shouldCollapse) 0f else 1f,
-                                animationSpec = spring(
-                                    dampingRatio = 0.86f,
-                                    stiffness = Spring.StiffnessMediumLow,
-                                ),
+                                animationSpec = playerSpringSpec,
                             )
                         }
                     },

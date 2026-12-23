@@ -315,6 +315,8 @@ abstract class AxiomDatabase : RoomDatabase() {
                         MIGRATION_16_17,
                         MIGRATION_17_18,
                     )
+                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                     .build()
                     .also { instance = it }
             }

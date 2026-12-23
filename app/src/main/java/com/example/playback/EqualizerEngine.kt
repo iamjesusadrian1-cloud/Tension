@@ -1,5 +1,6 @@
 package com.example.playback
 
+import android.media.audiofx.AudioEffect
 import android.media.audiofx.BassBoost
 import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
@@ -7,6 +8,7 @@ import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.PresetReverb
 import android.media.audiofx.Virtualizer
 import android.os.Build
+import java.util.UUID
 import androidx.annotation.OptIn
 import androidx.annotation.RequiresApi
 import androidx.media3.common.AuxEffectInfo
@@ -39,8 +41,19 @@ class EqualizerEngine {
     private var bassBoost: BassBoost? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var presetReverb: PresetReverb? = null
+    private var presetReverbUnavailable: Boolean = false
     @Suppress("DEPRECATION")
     private var virtualizer: Virtualizer? = null
+
+    private val supportedEffectDescriptors: List<AudioEffect.Descriptor> by lazy {
+        runCatching {
+            AudioEffect.queryEffects()?.toList().orEmpty()
+        }.getOrDefault(emptyList())
+    }
+
+    private val supportedEffectTypes: Set<UUID> by lazy {
+        supportedEffectDescriptors.mapNotNull { it.type }.toSet()
+    }
 
     fun attachToSession(audioSessionId: Int) {
         if (audioSessionId <= 0) return
@@ -49,11 +62,13 @@ class EqualizerEngine {
             return
         }
 
-        releaseEffects()
+        releaseEffects(releaseAuxReverb = false)
         attachedSessionId = audioSessionId
 
         var initializedDynamics = false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+            AudioEffect.EFFECT_TYPE_DYNAMICS_PROCESSING in supportedEffectTypes
+        ) {
             initializedDynamics = initDynamicsProcessing(audioSessionId)
         }
 
@@ -137,9 +152,12 @@ class EqualizerEngine {
             }
         }
 
+        val reverbActive = state.slowedReverbEnabled && state.reverbLevel > 0.01f
+        if (reverbActive) {
+            ensurePresetReverb(attachedSessionId)
+        }
         presetReverb?.let { reverb ->
             runCatching {
-                val reverbActive = state.slowedReverbEnabled && state.reverbLevel > 0.01f
                 if (reverbActive) {
                     reverb.preset = when {
                         state.reverbLevel < 0.25f -> PresetReverb.PRESET_SMALLROOM
@@ -256,17 +274,23 @@ class EqualizerEngine {
     }
 
     private fun initLegacyEqualizer(sessionId: Int) {
-        val eqReady = runCatching {
-            legacyEqualizer = Equalizer(0, sessionId)
-            true
-        }.getOrDefault(false)
+        val eqReady = if (AudioEffect.EFFECT_TYPE_EQUALIZER in supportedEffectTypes) {
+            runCatching {
+                legacyEqualizer = Equalizer(0, sessionId)
+                true
+            }.getOrDefault(false)
+        } else {
+            false
+        }
 
         if (!eqReady) {
             legacyEqualizer = null
         }
 
-        runCatching {
-            loudnessEnhancer = LoudnessEnhancer(sessionId)
+        if (AudioEffect.EFFECT_TYPE_LOUDNESS_ENHANCER in supportedEffectTypes) {
+            runCatching {
+                loudnessEnhancer = LoudnessEnhancer(sessionId)
+            }
         }
 
         _engineType.value = if (eqReady) {
@@ -277,15 +301,41 @@ class EqualizerEngine {
     }
 
     private fun initSpatialEffects(sessionId: Int, includeBassBoost: Boolean) {
-        if (includeBassBoost) {
+        if (includeBassBoost && AudioEffect.EFFECT_TYPE_BASS_BOOST in supportedEffectTypes) {
             runCatching { bassBoost = BassBoost(0, sessionId) }
         }
-        runCatching {
-            @Suppress("DEPRECATION")
-            virtualizer = Virtualizer(0, sessionId)
+        if (AudioEffect.EFFECT_TYPE_VIRTUALIZER in supportedEffectTypes) {
+            runCatching {
+                @Suppress("DEPRECATION")
+                virtualizer = Virtualizer(0, sessionId)
+            }
         }
-        presetReverb = runCatching { PresetReverb(0, 0) }.getOrNull()
-            ?: runCatching { PresetReverb(0, sessionId) }.getOrNull()
+        if (latestState.slowedReverbEnabled && latestState.reverbLevel > 0.01f) {
+            ensurePresetReverb(sessionId)
+        }
+    }
+
+    private fun ensurePresetReverb(sessionId: Int) {
+        if (presetReverb != null || presetReverbUnavailable) return
+        val descriptor = supportedEffectDescriptors.firstOrNull {
+            it.type == AudioEffect.EFFECT_TYPE_PRESET_REVERB
+        } ?: run {
+            presetReverbUnavailable = true
+            return
+        }
+        // PresetReverb is an auxiliary effect on Android and must be created on session 0;
+        // ExoPlayer routes audio into it via setAuxEffectInfo(AuxEffectInfo(reverb.id, sendLevel)).
+        val targetSessionId = if (descriptor.connectMode == AudioEffect.EFFECT_AUXILIARY) {
+            0
+        } else {
+            sessionId
+        }
+        val created = runCatching { PresetReverb(0, targetSessionId) }.getOrNull()
+        if (created == null) {
+            presetReverbUnavailable = true
+        } else {
+            presetReverb = created
+        }
     }
 
     private fun interpolateDbForFrequency(freqHz: Float, gains: List<Float>): Float {
@@ -309,12 +359,12 @@ class EqualizerEngine {
     }
 
     fun release() {
-        releaseEffects()
+        releaseEffects(releaseAuxReverb = true)
         attachedSessionId = 0
         _engineType.value = DspEngineType.STANDBY
     }
 
-    private fun releaseEffects() {
+    private fun releaseEffects(releaseAuxReverb: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             runCatching { (dynamicsProcessing as? DynamicsProcessing)?.release() }
         }
@@ -325,8 +375,10 @@ class EqualizerEngine {
         bassBoost = null
         runCatching { loudnessEnhancer?.release() }
         loudnessEnhancer = null
-        runCatching { presetReverb?.release() }
-        presetReverb = null
+        if (releaseAuxReverb) {
+            runCatching { presetReverb?.release() }
+            presetReverb = null
+        }
         runCatching {
             @Suppress("DEPRECATION")
             virtualizer?.release()

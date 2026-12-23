@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SortByAlpha
 import androidx.compose.material3.AlertDialog
@@ -70,6 +71,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -80,7 +82,6 @@ import com.example.R
 import com.example.data.local.PlaylistSummary
 import com.example.model.AudioTrack
 import com.example.model.SongSortOrder
-import com.example.model.formatDuration
 import com.example.ui.components.SongFastScroller
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.rememberLibraryBottomPadding
@@ -106,12 +107,71 @@ fun SongListScreen(
     onImportAudioClick: () -> Unit,
     modifier: Modifier = Modifier,
     isLibraryLoading: Boolean = false,
+    onToggleSortMenu: () -> Unit = {},
 ) {
     Column(
         modifier = modifier
             .fillMaxSize()
             .widthIn(max = 760.dp),
     ) {
+        if (allTracksCount > 0) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 12.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.songs_count_label, tracks.size),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+
+                Surface(
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onToggleSortMenu)
+                        .testTag("sort_filter_button"),
+                    shape = CircleShape,
+                    color = Color.Transparent,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_sort_filter),
+                            contentDescription = stringResource(R.string.cd_sort_filter),
+                            tint = if (isSortMenuOpen) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f)
+                            },
+                            modifier = Modifier.size(19.dp),
+                        )
+                        Text(
+                            text = if (currentSortOrder == SongSortOrder.ALPHABETICAL_AZ) {
+                                "A-Z"
+                            } else {
+                                stringResource(R.string.sort_most_played)
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isSortMenuOpen) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
         AnimatedVisibility(
             visible = isSortMenuOpen,
             enter = expandVertically() + fadeIn(),
@@ -140,7 +200,6 @@ fun SongListScreen(
             allTracksCount == 0 -> {
                 EmptyLibraryState(
                     onScanDeviceClick = onScanDeviceClick,
-                    onImportAudioClick = onImportAudioClick,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 24.dp),
@@ -311,19 +370,6 @@ fun SongListItem(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-
-            if (track.durationMs > 0L) {
-                Text(
-                    text = formatDuration(track.durationMs),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (isCurrent) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onBackground.copy(alpha = 0.74f)
-                    },
-                    modifier = Modifier.padding(start = 4.dp),
-                )
-            }
     }
 }
 
@@ -412,7 +458,6 @@ private fun LibraryLoadingSkeleton(
 @Composable
 private fun EmptyLibraryState(
     onScanDeviceClick: () -> Unit,
-    onImportAudioClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -422,11 +467,11 @@ private fun EmptyLibraryState(
     ) {
         Box(
             modifier = Modifier
-                .size(104.dp)
+                .size(100.dp)
                 .background(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
                             MaterialTheme.colorScheme.background.copy(alpha = 0f),
                         ),
                     ),
@@ -435,17 +480,17 @@ private fun EmptyLibraryState(
             contentAlignment = Alignment.Center,
         ) {
             Surface(
-                modifier = Modifier.size(64.dp),
+                modifier = Modifier.size(62.dp),
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.MusicNote,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(30.dp),
+                        modifier = Modifier.size(28.dp),
                     )
                 }
             }
@@ -455,68 +500,38 @@ private fun EmptyLibraryState(
 
         Text(
             text = stringResource(R.string.empty_songs_title),
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontSize = 19.sp,
+                lineHeight = 25.sp,
+            ),
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center,
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        Text(
-            text = stringResource(R.string.empty_songs_subtitle),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Button(
+        TextButton(
             onClick = onScanDeviceClick,
+            shape = RoundedCornerShape(50),
             modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 320.dp)
-                .height(48.dp)
+                .defaultMinSize(minHeight = 48.dp)
                 .testTag("scan_music_button"),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
         ) {
             Icon(
-                imageVector = Icons.Rounded.FolderOpen,
+                imageVector = Icons.Rounded.Refresh,
                 contentDescription = null,
-                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f),
+                modifier = Modifier.size(16.dp),
             )
-            Spacer(modifier = Modifier.size(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = stringResource(R.string.action_scan_music),
-                style = MaterialTheme.typography.labelLarge,
-            )
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        OutlinedButton(
-            onClick = onImportAudioClick,
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 320.dp)
-                .height(48.dp)
-                .testTag("empty_import_audio_button"),
-            shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.AudioFile,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.size(8.dp))
-            Text(
-                text = stringResource(R.string.action_import_audio),
-                style = MaterialTheme.typography.labelLarge,
+                text = stringResource(R.string.action_rescan_music_discreet),
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.68f),
+                textAlign = TextAlign.Center,
             )
         }
     }

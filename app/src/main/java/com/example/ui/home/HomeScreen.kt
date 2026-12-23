@@ -1,16 +1,26 @@
 package com.example.ui.home
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,6 +30,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,7 +46,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -47,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -59,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -73,18 +85,27 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.model.AudioTrack
+import com.example.platform.NotificationHelper
+import com.example.playback.PlaybackRuntime
 import com.example.ui.theme.LocalAxiomGradientSpec
 import com.example.ui.theme.isVeryDark
+import java.util.Calendar
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenProfileMenu: () -> Unit = {},
+    isProfileMenuOpen: Boolean = false,
     onOpenPlayer: () -> Unit,
     onOpenDeveloperMenu: () -> Unit = {},
     onTrackLongClick: (AudioTrack) -> Unit = {},
@@ -95,13 +116,20 @@ fun HomeScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
-    var showStatsDialog by remember { mutableStateOf(false) }
     var isSortMenuOpen by remember { mutableStateOf(false) }
     var devTapCount by remember { mutableIntStateOf(0) }
     var lastDevTapMs by remember { mutableLongStateOf(0L) }
     var showDevCodeDialog by remember { mutableStateOf(false) }
 
     val permissionDeniedMessage = stringResource(R.string.msg_permission_denied)
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            PlaybackRuntime.onNotificationPermissionGranted(context)
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -112,6 +140,11 @@ fun HomeScreen(
                 snackbarHostState.currentSnackbarData?.dismiss()
                 snackbarHostState.showSnackbar(permissionDeniedMessage)
             }
+        } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+            NotificationHelper.shouldAutoPromptNotificationPermission(context)
+        ) {
+            NotificationHelper.markNotificationPermissionPrompted(context)
+            notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
@@ -130,175 +163,245 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(uiState.onboardingCompleted) {
+        if (!uiState.onboardingCompleted) return@LaunchedEffect
         if (viewModel.consumeInitialAutoScanNeeded()) {
             if (uiState.hasAudioPermission) {
                 viewModel.refreshLibrary()
-            } else {
-                permissionLauncher.launch(viewModel.requiredAudioPermission())
             }
         }
     }
 
-    val gradientColors = LocalAxiomGradientSpec.current.rawColors
+    var currentHour by remember {
+        mutableIntStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L)
+            currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        }
+    }
+    val greetingText = stringResource(
+        when (currentHour) {
+            in 5..11 -> R.string.greeting_morning
+            in 12..18 -> R.string.greeting_afternoon
+            else -> R.string.greeting_evening
+        },
+    )
+
+    val gradientSpec = LocalAxiomGradientSpec.current
+    val gradientColors = gradientSpec.rawColors
     val allBlack = gradientColors.all { it.isVeryDark() }
+    val isSingleSolidBlack = gradientColors.size == 1 && gradientColors[0].isVeryDark()
+    val effectiveTopLeftColor = if (isSingleSolidBlack) {
+        Color.Black
+    } else {
+        lerp(gradientSpec.topColor, Color.Black, 0.14f)
+    }
+    val useDarkMenuLogo = remember(effectiveTopLeftColor) {
+        ColorUtils.calculateLuminance(effectiveTopLeftColor.toArgb()) > 0.179
+    }
+    val activeLibraryTab = if (uiState.selectedTab == LibraryTab.SONGS) {
+        LibraryTab.ARTISTS
+    } else {
+        uiState.selectedTab
+    }
+
+    BackHandler(enabled = uiState.selectedNavSection != HomeNavSection.SONGS) {
+        isSortMenuOpen = false
+        viewModel.selectNavSection(HomeNavSection.SONGS)
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets.statusBars,
         topBar = {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
+            if (!(uiState.selectedNavSection == HomeNavSection.SEARCH && uiState.isSearchInputActive)) {
+                Box(
                     modifier = Modifier
-                        .widthIn(max = 760.dp)
                         .fillMaxWidth()
-                        .padding(top = 6.dp, bottom = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .statusBarsPadding(),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
+                            .widthIn(max = 760.dp)
                             .fillMaxWidth()
-                            .padding(start = 16.dp, end = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            .padding(top = 6.dp, bottom = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        val headerTitle = uiState.customAppHeaderName.ifBlank {
-                            stringResource(R.string.app_name)
-                        }
-                        val titleFontSize = (MaterialTheme.typography.titleLarge.fontSize.value - 1f)
-                            .coerceAtLeast(16f)
-                            .sp
-
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier
-                                .weight(1f)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            if (uiState.selectedNavSection == HomeNavSection.SEARCH) {
+                                Text(
+                                    text = stringResource(R.string.search_header_title),
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontSize = 28.sp,
+                                        lineHeight = 32.sp,
+                                    ),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White,
+                                    modifier = Modifier
+                                        .padding(start = 2.dp)
+                                        .testTag("search_header_title"),
+                                )
+                            } else {
+                                val customHeaderTitle = uiState.customAppHeaderName.trim()
+                                val userDisplayName = uiState.userDisplayName.trim()
+                                val headerTextColor = if (useDarkMenuLogo) {
+                                    Color(0xFF101014)
+                                } else {
+                                    MaterialTheme.colorScheme.onBackground
+                                }
+                                val titleFontSize = (MaterialTheme.typography.titleLarge.fontSize.value - 2f)
+                                    .coerceAtLeast(15f)
+                                    .sp
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .padding(end = 8.dp)
+                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                        ) {
+                                            val now = System.currentTimeMillis()
+                                            val nextCount = if (now - lastDevTapMs > 2_500L) 1 else devTapCount + 1
+                                            lastDevTapMs = now
+                                            if (nextCount >= 10) {
+                                                devTapCount = 0
+                                                showDevCodeDialog = true
+                                            } else {
+                                                devTapCount = nextCount
+                                            }
+                                        }
+                                        .padding(horizontal = 4.dp)
+                                        .testTag("home_app_title"),
                                 ) {
-                                    val now = System.currentTimeMillis()
-                                    val nextCount = if (now - lastDevTapMs > 2_500L) 1 else devTapCount + 1
-                                    lastDevTapMs = now
-                                    if (nextCount >= 10) {
-                                        devTapCount = 0
-                                        showDevCodeDialog = true
+                                    Crossfade(
+                                        targetState = useDarkMenuLogo,
+                                        label = "home_menu_logo_contrast",
+                                    ) { useDark ->
+                                        Image(
+                                            painter = painterResource(
+                                                if (useDark) {
+                                                    R.drawable.ic_sounddeck_menu_black
+                                                } else {
+                                                    R.drawable.ic_sounddeck_menu_white
+                                                },
+                                            ),
+                                            contentDescription = stringResource(R.string.cd_app_logo),
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.size(34.dp),
+                                        )
+                                    }
+
+                                    if (customHeaderTitle.isNotEmpty()) {
+                                        Text(
+                                            text = customHeaderTitle,
+                                            style = MaterialTheme.typography.titleLarge.copy(
+                                                fontSize = titleFontSize,
+                                                lineHeight = 22.sp,
+                                            ),
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontStyle = FontStyle.Italic,
+                                            color = headerTextColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    } else if (userDisplayName.isNotEmpty()) {
+                                        Column(
+                                            verticalArrangement = Arrangement.Center,
+                                            modifier = Modifier.testTag("home_greeting_text"),
+                                        ) {
+                                            Text(
+                                                text = greetingText,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontSize = 12.sp,
+                                                    lineHeight = 14.sp,
+                                                ),
+                                                fontWeight = FontWeight.Medium,
+                                                color = headerTextColor.copy(alpha = 0.72f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = userDisplayName,
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontSize = 16.sp,
+                                                    lineHeight = 19.sp,
+                                                ),
+                                                fontWeight = FontWeight.Bold,
+                                                color = headerTextColor,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     } else {
-                                        devTapCount = nextCount
+                                        Text(
+                                            text = greetingText,
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontSize = 16.sp,
+                                                lineHeight = 19.sp,
+                                            ),
+                                            fontWeight = FontWeight.Bold,
+                                            color = headerTextColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.testTag("home_greeting_text"),
+                                        )
                                     }
                                 }
-                                .testTag("home_app_title"),
-                        ) {
-                            Image(
-                                painter = painterResource(R.drawable.ic_axiom_logo),
-                                contentDescription = stringResource(R.string.cd_app_logo),
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(RoundedCornerShape(6.dp)),
-                            )
-
-                            Text(
-                                text = headerTitle,
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontSize = titleFontSize,
-                                    lineHeight = 24.sp,
-                                ),
-                                fontWeight = FontWeight.ExtraBold,
-                                fontStyle = FontStyle.Italic,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(0.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TopHeaderActionButton(
-                                onClick = {
-                                    isSortMenuOpen = false
-                                    onOpenSearch()
-                                },
-                                testTag = "search_button",
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Search,
-                                    contentDescription = stringResource(R.string.cd_search),
-                                    tint = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.size(24.75.dp),
-                                )
                             }
 
-                            TopHeaderActionButton(
-                                onClick = { showStatsDialog = true },
-                                testTag = "stats_button",
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_stats_chart),
-                                    contentDescription = stringResource(R.string.cd_stats),
-                                    tint = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.size(23.75.dp),
-                                )
-                            }
-
-                            TopHeaderActionButton(
-                                onClick = {
-                                    viewModel.selectTab(LibraryTab.SONGS)
-                                    isSortMenuOpen = !isSortMenuOpen
-                                },
-                                testTag = "sort_filter_button",
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_sort_filter),
-                                    contentDescription = stringResource(R.string.cd_sort_filter),
-                                    tint = if (isSortMenuOpen) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onBackground
-                                    },
-                                    modifier = Modifier.size(23.75.dp),
-                                )
-                            }
-
-                            TopHeaderActionButton(
-                                onClick = {
-                                    isSortMenuOpen = false
-                                    onOpenSettings()
-                                },
-                                testTag = "settings_button",
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_settings_hex),
-                                    contentDescription = stringResource(R.string.cd_settings),
-                                    tint = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.size(23.75.dp),
-                                )
-                            }
-                        }
+                        ProfileHeaderButton(
+                            userDisplayName = uiState.userDisplayName,
+                            userAvatarPath = uiState.userAvatarPath,
+                            isMenuOpen = isProfileMenuOpen,
+                            onClick = {
+                                isSortMenuOpen = false
+                                onOpenProfileMenu()
+                            },
+                        )
                     }
 
-                    TopLibraryTabRow(
-                        selectedTab = uiState.selectedTab,
-                        allBlack = allBlack,
-                        gradientColors = gradientColors,
-                        onTabSelected = { tab ->
-                            if (tab != LibraryTab.SONGS) {
+                    AnimatedVisibility(
+                        visible = uiState.selectedNavSection == HomeNavSection.LIBRARY,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut(),
+                    ) {
+                        TopLibraryTabRow(
+                            selectedTab = activeLibraryTab,
+                            allBlack = allBlack,
+                            gradientColors = gradientColors,
+                            onTabSelected = { tab ->
                                 isSortMenuOpen = false
-                            }
-                            viewModel.selectTab(tab)
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                                viewModel.selectTab(tab)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
+            }
             }
         },
     ) { innerPadding ->
@@ -312,12 +415,32 @@ fun HomeScreen(
             contentAlignment = Alignment.TopCenter,
         ) {
             AnimatedContent(
-                targetState = uiState.selectedTab,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
-                label = "library_tab_content",
-            ) { tab ->
-                when (tab) {
-                    LibraryTab.SONGS -> {
+                targetState = uiState.selectedNavSection,
+                transitionSpec = {
+                    val forward = targetState.ordinal >= initialState.ordinal
+                    val enter = slideInHorizontally(
+                        animationSpec = tween(240, easing = FastOutSlowInEasing),
+                    ) { fullWidth ->
+                        if (forward) fullWidth / 14 else -fullWidth / 14
+                    } + fadeIn(
+                        animationSpec = tween(210, easing = FastOutSlowInEasing),
+                    ) + scaleIn(
+                        initialScale = 0.985f,
+                        animationSpec = tween(240, easing = FastOutSlowInEasing),
+                    )
+                    val exit = slideOutHorizontally(
+                        animationSpec = tween(180, easing = FastOutSlowInEasing),
+                    ) { fullWidth ->
+                        if (forward) -fullWidth / 16 else fullWidth / 16
+                    } + fadeOut(
+                        animationSpec = tween(140),
+                    )
+                    (enter togetherWith exit) using SizeTransform(clip = false)
+                },
+                label = "home_nav_section_content",
+            ) { navSection ->
+                when (navSection) {
+                    HomeNavSection.SONGS -> {
                         SongListScreen(
                             tracks = uiState.sortedTracks,
                             allTracksCount = uiState.allTracks.size,
@@ -327,6 +450,7 @@ fun HomeScreen(
                             currentPlayingUri = uiState.playback.currentTrack?.contentUri,
                             isPlaying = uiState.playback.isPlaying,
                             hasMiniPlayer = hasMiniPlayer,
+                            onToggleSortMenu = { isSortMenuOpen = !isSortMenuOpen },
                             onSelectSortOrder = viewModel::setSortOrder,
                             onDismissSortMenu = { isSortMenuOpen = false },
                             onTrackClick = { track ->
@@ -346,58 +470,110 @@ fun HomeScreen(
                         )
                     }
 
-                    LibraryTab.PLAYLISTS -> {
-                        PlaylistsTabView(
-                            playlists = uiState.playlists,
-                            selectedPlaylist = uiState.selectedPlaylist,
-                            selectedPlaylistTracks = uiState.selectedPlaylistTracks,
-                            favoriteTracks = uiState.favoriteTracks,
-                            recentTracks = uiState.recentTracks,
-                            mostPlayedTracks = uiState.mostPlayedTracks,
-                            trackStatsByUri = uiState.trackStatsByUri,
-                            currentPlayingUri = uiState.playback.currentTrack?.contentUri,
-                            isPlaying = uiState.playback.isPlaying,
-                            hasMiniPlayer = hasMiniPlayer,
-                            onSelectPlaylist = viewModel::selectPlaylist,
-                            onCreatePlaylist = { name -> viewModel.createPlaylist(name) },
-                            onDeletePlaylist = viewModel::deletePlaylist,
+                    HomeNavSection.LIBRARY -> {
+                        AnimatedContent(
+                            targetState = activeLibraryTab,
+                            transitionSpec = {
+                                val forward = targetState.ordinal >= initialState.ordinal
+                                val enter = slideInHorizontally(
+                                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                ) { fullWidth ->
+                                    if (forward) fullWidth / 16 else -fullWidth / 16
+                                } + fadeIn(tween(190, easing = FastOutSlowInEasing))
+                                val exit = slideOutHorizontally(
+                                    animationSpec = tween(160, easing = FastOutSlowInEasing),
+                                ) { fullWidth ->
+                                    if (forward) -fullWidth / 18 else fullWidth / 18
+                                } + fadeOut(tween(130))
+                                (enter togetherWith exit) using SizeTransform(clip = false)
+                            },
+                            label = "library_tab_content",
+                        ) { tab ->
+                            when (tab) {
+                                LibraryTab.ARTISTS, LibraryTab.SONGS -> {
+                                    ArtistsTabView(
+                                        artists = uiState.artists,
+                                        hasMiniPlayer = hasMiniPlayer,
+                                        onArtistClick = { group ->
+                                            viewModel.openArtistDetail(group.name)
+                                        },
+                                    )
+                                }
+
+                                LibraryTab.PLAYLISTS -> {
+                                    PlaylistsTabView(
+                                        playlists = uiState.playlists,
+                                        selectedPlaylist = uiState.selectedPlaylist,
+                                        selectedPlaylistTracks = uiState.selectedPlaylistTracks,
+                                        favoriteTracks = uiState.favoriteTracks,
+                                        recentTracks = uiState.recentTracks,
+                                        mostPlayedTracks = uiState.mostPlayedTracks,
+                                        trackStatsByUri = uiState.trackStatsByUri,
+                                        currentPlayingUri = uiState.playback.currentTrack?.contentUri,
+                                        isPlaying = uiState.playback.isPlaying,
+                                        hasMiniPlayer = hasMiniPlayer,
+                                        onSelectPlaylist = viewModel::selectPlaylist,
+                                        onCreatePlaylist = { name -> viewModel.createPlaylist(name) },
+                                        onDeletePlaylist = viewModel::deletePlaylist,
+                                        onPlayTrack = viewModel::playTrack,
+                                        onPlayShuffled = viewModel::playTracksShuffled,
+                                        onTrackLongClick = onTrackLongClick,
+                                    )
+                                }
+
+                                LibraryTab.ALBUMS -> {
+                                    AlbumsTabView(
+                                        albums = uiState.albums,
+                                        currentPlayingUri = uiState.playback.currentTrack?.contentUri,
+                                        isPlaying = uiState.playback.isPlaying,
+                                        hasMiniPlayer = hasMiniPlayer,
+                                        onPlayTrack = viewModel::playTrack,
+                                        onPlayShuffled = viewModel::playTracksShuffled,
+                                        onTrackLongClick = onTrackLongClick,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HomeNavSection.SEARCH -> {
+                        SearchTabContent(
+                            searchQuery = uiState.searchQuery,
+                            isSearchInputActive = uiState.isSearchInputActive,
+                            searchHistory = uiState.searchHistory,
+                            albums = uiState.albums,
+                            recommendedTracks = uiState.recommendedTracks,
+                            matchingTracks = uiState.filteredTracks,
+                            playbackState = uiState.playback,
+                            onSetSearchInputActive = viewModel::setSearchInputActive,
+                            onSearchQueryChange = viewModel::updateSearchQuery,
+                            onRecordSearchHistory = viewModel::recordSearchHistory,
+                            onRemoveSearchHistoryItem = viewModel::removeSearchHistoryItem,
+                            onOpenSettings = onOpenSettings,
                             onPlayTrack = viewModel::playTrack,
                             onPlayShuffled = viewModel::playTracksShuffled,
                             onTrackLongClick = onTrackLongClick,
                         )
                     }
 
-                    LibraryTab.ARTISTS -> {
-                        ArtistsTabView(
-                            artists = uiState.artists,
-                            hasMiniPlayer = hasMiniPlayer,
-                            onArtistClick = { group ->
-                                viewModel.openArtistDetail(group.name)
-                            },
-                        )
-                    }
-
-                    LibraryTab.ALBUMS -> {
-                        AlbumsTabView(
-                            albums = uiState.albums,
+                    HomeNavSection.STATS -> {
+                        StatsTabContent(
+                            stats = uiState.libraryStats,
+                            mostPlayedTracks = uiState.mostPlayedTracks,
+                            recentTracks = uiState.recentTracks,
+                            trackStatsByUri = uiState.trackStatsByUri,
                             currentPlayingUri = uiState.playback.currentTrack?.contentUri,
                             isPlaying = uiState.playback.isPlaying,
                             hasMiniPlayer = hasMiniPlayer,
-                            onPlayTrack = viewModel::playTrack,
-                            onPlayShuffled = viewModel::playTracksShuffled,
+                            onPlayTrack = { track, queue ->
+                                viewModel.playTrack(track, queue)
+                            },
                             onTrackLongClick = onTrackLongClick,
                         )
                     }
                 }
             }
         }
-    }
-
-    if (showStatsDialog) {
-        StatsDialog(
-            stats = uiState.libraryStats,
-            onDismiss = { showStatsDialog = false },
-        )
     }
 
     if (showDevCodeDialog) {
@@ -408,25 +584,6 @@ fun HomeScreen(
                 onOpenDeveloperMenu()
             },
         )
-    }
-}
-
-@Composable
-private fun TopHeaderActionButton(
-    onClick: () -> Unit,
-    testTag: String,
-    content: @Composable () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .width(38.dp)
-            .height(48.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onClick)
-            .testTag(testTag),
-        contentAlignment = Alignment.Center,
-    ) {
-        content()
     }
 }
 
@@ -467,7 +624,7 @@ private fun TopLibraryTabRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LibraryTab.entries.forEach { tab ->
+        listOf(LibraryTab.ARTISTS, LibraryTab.PLAYLISTS, LibraryTab.ALBUMS).forEach { tab ->
             val selected = tab == selectedTab
             val textColor by animateColorAsState(
                 targetValue = if (selected) {

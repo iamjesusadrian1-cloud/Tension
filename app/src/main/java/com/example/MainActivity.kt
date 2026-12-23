@@ -20,7 +20,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,28 +40,38 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.lyrics.AudioLyricsWriteResult
 import com.example.model.AudioTrack
+import com.example.platform.NotificationHelper
 import com.example.platform.TrackSystemActions
+import com.example.playback.PlaybackRuntime
 import com.example.playback.QueueShuffleResult
+import com.example.ui.components.AxiomBottomNavBar
 import com.example.ui.components.RenameTrackDialog
 import com.example.ui.components.TrackInfoDialog
 import com.example.ui.components.TrackLongPressMenuSheet
+import com.example.ui.home.HomeNavSection
 import com.example.ui.home.ArtistDetailScreen
 import com.example.ui.home.AxiomDestination
 import com.example.ui.home.DeveloperMenuScreen
+import com.example.ui.home.EditProfileDialog
 import com.example.ui.home.HomeScreen
 import com.example.ui.home.HomeViewModel
+import com.example.ui.home.ProfileMenuOverlay
 import com.example.ui.home.SearchScreen
 import com.example.ui.home.SelectPlaylistDialog
 import com.example.ui.player.AudioControlsBottomSheet
 import com.example.ui.player.EqualizerScreen
 import com.example.ui.player.InteractivePlayerHost
+import com.example.ui.player.LyricsEditorDialog
+import com.example.ui.player.LyricsSettingsBottomSheet
 import com.example.ui.player.PlayerMoreMenuSheet
 import com.example.ui.player.PlayerSleepTimerSheet
 import com.example.ui.player.RingtonePermissionDialog
+import com.example.ui.onboarding.OnboardingScreen
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.theme.AxiomPlayerTheme
 import com.example.ui.theme.axiomMainGradientBackground
@@ -81,13 +93,34 @@ class MainActivity : ComponentActivity() {
             val coroutineScope = rememberCoroutineScope()
             val context = LocalContext.current
 
+            val playbackNotificationPermLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission(),
+            ) { granted ->
+                if (granted) {
+                    PlaybackRuntime.onNotificationPermissionGranted(context)
+                }
+            }
+
             LaunchedEffect(Unit) {
                 withFrameNanos { }
                 homeViewModel.warmUpPlaybackRuntime()
             }
 
+            LaunchedEffect(uiState.playback.isPlaying, uiState.onboardingCompleted) {
+                if (uiState.onboardingCompleted &&
+                    uiState.playback.isPlaying &&
+                    android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+                    NotificationHelper.shouldAutoPromptNotificationPermission(context)
+                ) {
+                    NotificationHelper.markNotificationPermissionPrompted(context)
+                    playbackNotificationPermLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+
             var audioSheetState by remember { mutableStateOf<AudioSheetState?>(null) }
             var showPlayerMoreMenu by remember { mutableStateOf(false) }
+            var showLyricsSettingsSheet by remember { mutableStateOf(false) }
+            var showLyricsEditorDialog by remember { mutableStateOf(false) }
             var showPlayerSleepTimerSheet by remember { mutableStateOf(false) }
             var pendingRingtoneTrack by remember { mutableStateOf<AudioTrack?>(null) }
             var showRingtonePermissionDialog by remember { mutableStateOf(false) }
@@ -96,6 +129,42 @@ class MainActivity : ComponentActivity() {
             var renameDialogTrack by remember { mutableStateOf<AudioTrack?>(null) }
             var infoDialogTrack by remember { mutableStateOf<AudioTrack?>(null) }
             var pendingLyricsSave by remember { mutableStateOf<PendingLyricsSave?>(null) }
+            var isProfileMenuOpen by remember { mutableStateOf(false) }
+            var showEditProfileDialog by remember { mutableStateOf(false) }
+
+            LaunchedEffect(uiState.currentDestination, uiState.isSearchInputActive) {
+                if (uiState.currentDestination != AxiomDestination.HOME ||
+                    (uiState.selectedNavSection == HomeNavSection.SEARCH && uiState.isSearchInputActive)
+                ) {
+                    isProfileMenuOpen = false
+                }
+            }
+
+            val importLrcLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument(),
+            ) { uri ->
+                if (uri != null) {
+                    val imported = runCatching {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    }.getOrNull()
+                    if (!imported.isNullOrBlank()) {
+                        homeViewModel.saveCurrentTrackLyrics(imported)
+                        coroutineScope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(
+                                context.getString(R.string.msg_lyrics_saved),
+                            )
+                        }
+                    } else {
+                        coroutineScope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(
+                                context.getString(R.string.msg_lyrics_import_error),
+                            )
+                        }
+                    }
+                }
+            }
 
             val writeSettingsLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.StartActivityForResult(),
@@ -184,6 +253,15 @@ class MainActivity : ComponentActivity() {
                 customAccent = uiState.customAccent,
                 customGradientColors = activeCustomGradient,
             ) {
+                if (!uiState.onboardingCompleted) {
+                    OnboardingScreen(
+                        hasAudioPermission = uiState.hasAudioPermission,
+                        requiredAudioPermission = homeViewModel.requiredAudioPermission(),
+                        initialUserName = uiState.userDisplayName,
+                        onAudioPermissionChanged = homeViewModel::onPermissionUpdated,
+                        onComplete = homeViewModel::completeOnboarding,
+                    )
+                } else {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -201,11 +279,15 @@ class MainActivity : ComponentActivity() {
                             AxiomDestination.HOME -> {
                                 HomeScreen(
                                     onOpenSearch = {
-                                        homeViewModel.navigateTo(AxiomDestination.SEARCH)
+                                        homeViewModel.selectNavSection(HomeNavSection.SEARCH)
                                     },
                                     onOpenSettings = {
                                         homeViewModel.navigateTo(AxiomDestination.SETTINGS)
                                     },
+                                    onOpenProfileMenu = {
+                                        isProfileMenuOpen = !isProfileMenuOpen
+                                    },
+                                    isProfileMenuOpen = isProfileMenuOpen,
                                     onOpenPlayer = {
                                         if (uiState.playback.currentTrack != null) {
                                             homeViewModel.navigateTo(AxiomDestination.PLAYER)
@@ -337,12 +419,27 @@ class MainActivity : ComponentActivity() {
                     val isFavorite = currentTrack != null && currentTrack.contentUri in uiState.favoriteUris
                     val isPlayerOrEq = uiState.currentDestination == AxiomDestination.PLAYER ||
                         uiState.currentDestination == AxiomDestination.EQUALIZER
+                    val showBottomNavBar = uiState.currentDestination == AxiomDestination.HOME ||
+                        uiState.currentDestination == AxiomDestination.ARTIST_DETAIL
                     val showMiniPlayerBar = uiState.currentDestination != AxiomDestination.SETTINGS &&
                         uiState.currentDestination != AxiomDestination.EQUALIZER
+
+                    AnimatedVisibility(
+                        visible = showBottomNavBar,
+                        enter = slideInVertically { it } + fadeIn(tween(180)),
+                        exit = slideOutVertically { it } + fadeOut(tween(150)),
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    ) {
+                        AxiomBottomNavBar(
+                            selectedSection = uiState.selectedNavSection,
+                            onSelectSection = homeViewModel::selectNavSection,
+                        )
+                    }
 
                     InteractivePlayerHost(
                         isPlayerExpanded = isPlayerOrEq,
                         showMiniPlayer = showMiniPlayerBar,
+                        showBottomNavBar = showBottomNavBar,
                         playbackState = uiState.playback,
                         isFavorite = isFavorite,
                         equalizerEnabled = uiState.equalizer.enabled,
@@ -584,12 +681,18 @@ class MainActivity : ComponentActivity() {
                     }
 
                     if (showPlayerMoreMenu && currentTrack != null) {
+                        val lyricsBadge = when {
+                            uiState.currentTrackLyrics.isSynced -> stringResource(R.string.lyrics_status_synced)
+                            uiState.currentTrackLyrics.lines.isNotEmpty() -> stringResource(R.string.lyrics_status_plain)
+                            else -> null
+                        }
                         PlayerMoreMenuSheet(
                             track = currentTrack,
                             playbackSpeed = uiState.playback.playbackSpeed,
                             pitchSemitones = uiState.playback.pitchSemitones,
                             sleepTimer = uiState.sleepTimer,
                             powerSavingModeEnabled = uiState.powerSavingModeEnabled,
+                            lyricsStatusBadge = lyricsBadge,
                             onEditTrack = {
                                 renameDialogTrack = currentTrack
                             },
@@ -606,6 +709,9 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                 }
+                            },
+                            onOpenLyricsSettings = {
+                                showLyricsSettingsSheet = true
                             },
                             onOpenSpeedControls = {
                                 audioSheetState = AudioSheetState(
@@ -667,6 +773,103 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onDismiss = { showPlayerMoreMenu = false },
+                        )
+                    }
+
+                    if (showLyricsSettingsSheet && currentTrack != null) {
+                        val hasLyrics = uiState.currentTrackLyrics.lines.isNotEmpty() || uiState.currentTrackLyrics.isUserSaved
+                        val lyricsStatusLabel = when {
+                            uiState.currentTrackLyrics.isSynced -> stringResource(R.string.lyrics_status_synced)
+                            uiState.currentTrackLyrics.lines.isNotEmpty() -> stringResource(R.string.lyrics_status_plain)
+                            else -> stringResource(R.string.lyrics_status_none)
+                        }
+                        LyricsSettingsBottomSheet(
+                            track = currentTrack,
+                            hasLyrics = hasLyrics,
+                            lyricsStatusLabel = lyricsStatusLabel,
+                            onOpenEditor = { showLyricsEditorDialog = true },
+                            onImportLrcFile = {
+                                importLrcLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*"))
+                            },
+                            onDeleteLyrics = {
+                                homeViewModel.deleteCurrentTrackLyrics()
+                                coroutineScope.launch {
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    snackbarHostState.showSnackbar(
+                                        context.getString(R.string.msg_lyrics_deleted),
+                                    )
+                                }
+                            },
+                            onDismiss = { showLyricsSettingsSheet = false },
+                        )
+                    }
+
+                    if (showLyricsEditorDialog && currentTrack != null) {
+                        LyricsEditorDialog(
+                            playbackState = uiState.playback,
+                            lyricsData = uiState.currentTrackLyrics,
+                            onTogglePlayPause = homeViewModel::togglePlayPause,
+                            onSeekTo = homeViewModel::seekTo,
+                            onNotify = { msg ->
+                                coroutineScope.launch {
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    snackbarHostState.showSnackbar(msg)
+                                }
+                            },
+                            onDismiss = { showLyricsEditorDialog = false },
+                            onSave = { rawLyrics, plainLyrics, syncedLines ->
+                                showLyricsEditorDialog = false
+                                if (rawLyrics.isBlank()) {
+                                    homeViewModel.deleteCurrentTrackLyrics()
+                                    coroutineScope.launch {
+                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                        snackbarHostState.showSnackbar(
+                                            context.getString(R.string.msg_lyrics_deleted),
+                                        )
+                                    }
+                                } else {
+                                    homeViewModel.saveStructuredLyrics(
+                                        rawLyrics = rawLyrics,
+                                        plainLyrics = plainLyrics,
+                                        syncedLines = syncedLines,
+                                    ) { result ->
+                                        when (result) {
+                                            AudioLyricsWriteResult.EmbeddedInMp3 -> {
+                                                coroutineScope.launch {
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    snackbarHostState.showSnackbar(
+                                                        context.getString(R.string.msg_lyrics_embedded_mp3),
+                                                    )
+                                                }
+                                            }
+                                            AudioLyricsWriteResult.SavedAppOnly -> {
+                                                coroutineScope.launch {
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    snackbarHostState.showSnackbar(
+                                                        context.getString(R.string.msg_lyrics_saved_app),
+                                                    )
+                                                }
+                                            }
+                                            is AudioLyricsWriteResult.NeedsWritePermission -> {
+                                                pendingLyricsSave = PendingLyricsSave(
+                                                    rawLyrics = rawLyrics,
+                                                    plainLyrics = plainLyrics,
+                                                    syncedLines = syncedLines,
+                                                )
+                                                mp3WritePermissionLauncher.launch(
+                                                    IntentSenderRequest.Builder(result.intentSender).build(),
+                                                )
+                                            }
+                                            is AudioLyricsWriteResult.Error -> {
+                                                coroutineScope.launch {
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    snackbarHostState.showSnackbar(result.message)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            },
                         )
                     }
 
@@ -801,14 +1004,84 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    ProfileMenuOverlay(
+                        visible = isProfileMenuOpen && uiState.currentDestination == AxiomDestination.HOME,
+                        userDisplayName = uiState.userDisplayName,
+                        userAvatarPath = uiState.userAvatarPath,
+                        onDismiss = { isProfileMenuOpen = false },
+                        onOpenSettings = {
+                            isProfileMenuOpen = false
+                            homeViewModel.navigateTo(AxiomDestination.SETTINGS)
+                        },
+                        onOpenStats = {
+                            isProfileMenuOpen = false
+                            homeViewModel.selectNavSection(HomeNavSection.STATS)
+                        },
+                        onOpenEditProfile = {
+                            isProfileMenuOpen = false
+                            showEditProfileDialog = true
+                        },
+                        onPickAvatar = { uri ->
+                            homeViewModel.updateUserAvatar(uri) { saved ->
+                                coroutineScope.launch {
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    snackbarHostState.showSnackbar(
+                                        context.getString(
+                                            if (saved) R.string.profile_photo_updated else R.string.profile_photo_error,
+                                        ),
+                                    )
+                                }
+                            }
+                        },
+                    )
+
+                    if (showEditProfileDialog) {
+                        EditProfileDialog(
+                            initialName = uiState.userDisplayName,
+                            userAvatarPath = uiState.userAvatarPath,
+                            onDismiss = { showEditProfileDialog = false },
+                            onSaveName = { updatedName ->
+                                homeViewModel.updateUserDisplayName(updatedName)
+                                coroutineScope.launch {
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    snackbarHostState.showSnackbar(
+                                        context.getString(R.string.profile_saved_msg),
+                                    )
+                                }
+                            },
+                            onPickAvatar = { uri ->
+                                homeViewModel.updateUserAvatar(uri) { saved ->
+                                    coroutineScope.launch {
+                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                        snackbarHostState.showSnackbar(
+                                            context.getString(
+                                                if (saved) R.string.profile_photo_updated else R.string.profile_photo_error,
+                                            ),
+                                        )
+                                    }
+                                }
+                            },
+                            onRemoveAvatar = {
+                                homeViewModel.clearUserAvatar()
+                            },
+                        )
+                    }
+
                     val miniPlayerVisible = currentTrack != null && showMiniPlayerBar && !isPlayerOrEq
+                    val snackbarBottomPadding = when {
+                        miniPlayerVisible && showBottomNavBar -> 184.dp
+                        miniPlayerVisible -> 108.dp
+                        showBottomNavBar -> 96.dp
+                        else -> 16.dp
+                    }
                     SnackbarHost(
                         hostState = snackbarHostState,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
-                            .padding(bottom = if (miniPlayerVisible) 108.dp else 16.dp),
+                            .padding(bottom = snackbarBottomPadding),
                     )
+                }
                 }
             }
         }

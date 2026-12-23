@@ -1,14 +1,25 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,10 +34,11 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -36,11 +48,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
@@ -51,19 +66,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.example.R
 import com.example.model.AudioTrack
 import com.example.playback.PlaybackUiState
-import com.example.ui.theme.LocalAxiomGradientSpec
-import com.example.ui.theme.contrastingForeground
-import com.example.ui.theme.isVeryDark
+
+private val MiniPlayerCardColor = Color(0xFF151519)
+private val MiniPlayerCornerShape = RoundedCornerShape(24.dp)
 
 @Composable
 fun rememberLibraryBottomPadding(hasMiniPlayer: Boolean): Dp {
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    return navBarBottom + if (hasMiniPlayer) 96.dp else 20.dp
+    return navBarBottom + if (hasMiniPlayer) 174.dp else 94.dp
 }
 
 @Composable
@@ -138,6 +154,8 @@ private fun ArtworkFallback() {
 fun MiniPlayer(
     playbackState: PlaybackUiState,
     onTogglePlayPause: () -> Unit,
+    onSkipNext: () -> Unit = {},
+    bottomBarHeightOffset: Dp = 0.dp,
     onClick: () -> Unit = {},
     onSwipeDrag: (Float) -> Unit = {},
     onSwipeEnd: (Float) -> Unit = {},
@@ -147,49 +165,48 @@ fun MiniPlayer(
 
     AnimatedVisibility(
         visible = track != null,
-        enter = slideInVertically { it } + fadeIn(),
-        exit = slideOutVertically { it } + fadeOut(),
+        enter = slideInVertically(
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = 400f),
+        ) { it / 2 } + fadeIn(tween(200)) + scaleIn(
+            initialScale = 0.94f,
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = 400f),
+        ),
+        exit = slideOutVertically(tween(180)) { it / 2 } + fadeOut(tween(140)),
         modifier = modifier,
     ) {
         if (track != null) {
-            val progress = if (playbackState.durationMs > 0L) {
-                (playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat())
-                    .coerceIn(0f, 1f)
-            } else {
-                0f
-            }
+            val cardInteractionSource = remember { MutableInteractionSource() }
+            val isCardPressed by cardInteractionSource.collectIsPressedAsState()
+            val cardPressScale = animateFloatAsState(
+                targetValue = if (isCardPressed) 0.975f else 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.72f,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+                label = "mini_player_press_scale",
+            )
 
-            val gradientColors = LocalAxiomGradientSpec.current.rawColors
-            val allBlack = gradientColors.all { it.isVeryDark() }
-            val borderColors = if (allBlack) {
-                listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.14f))
-            } else if (gradientColors.size >= 2) {
-                gradientColors.map { it.copy(alpha = 0.55f) }
-            } else {
-                listOf(gradientColors.first().copy(alpha = 0.55f), gradientColors.first().copy(alpha = 0.35f))
-            }
-            val barColors = if (allBlack) {
-                listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
-            } else if (gradientColors.size >= 2) {
-                gradientColors
-            } else {
-                listOf(gradientColors.first(), gradientColors.first())
-            }
-            val buttonTint = barColors.first().contrastingForeground()
+            val context = LocalContext.current
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(start = 16.dp, end = 16.dp, bottom = bottomBarHeightOffset + 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Surface(
                     modifier = Modifier
-                        .widthIn(max = 640.dp)
+                        .widthIn(max = 520.dp)
                         .fillMaxWidth()
+                        .height(66.dp)
+                        .graphicsLayer {
+                            val s = cardPressScale.value
+                            scaleX = s
+                            scaleY = s
+                        }
                         .testTag("mini_player")
-                        .clip(RoundedCornerShape(22.dp))
+                        .clip(MiniPlayerCornerShape)
                         .pointerInput(Unit) {
                             val velocityTracker = VelocityTracker()
                             detectVerticalDragGestures(
@@ -207,69 +224,139 @@ fun MiniPlayer(
                                 },
                             )
                         }
-                        .clickable(onClick = onClick),
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                        .clickable(
+                            interactionSource = cardInteractionSource,
+                            indication = null,
+                            onClick = onClick,
+                        ),
+                    shape = MiniPlayerCornerShape,
+                    color = MiniPlayerCardColor,
                     tonalElevation = 8.dp,
-                    shadowElevation = 10.dp,
+                    shadowElevation = 14.dp,
                     border = BorderStroke(
                         width = 1.dp,
-                        brush = Brush.horizontalGradient(borderColors),
+                        color = Color.White.copy(alpha = 0.08f),
                     ),
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        // Full-bleed left album art smoothly dissolving left-to-right into dark charcoal
+                        AnimatedContent(
+                            targetState = track.albumArtUri to track.title,
+                            transitionSpec = {
+                                fadeIn(tween(260, easing = FastOutSlowInEasing)) togetherWith
+                                    fadeOut(tween(180)) using SizeTransform(clip = false)
+                            },
+                            modifier = Modifier
+                                .width(126.dp)
+                                .fillMaxHeight()
+                                .align(Alignment.CenterStart),
+                            label = "mini_player_art_fade",
+                        ) { (artUri, title) ->
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                if (!artUri.isNullOrBlank()) {
+                                    SubcomposeAsyncImage(
+                                        model = ImageRequest.Builder(context)
+                                            .data(artUri)
+                                            .crossfade(true)
+                                            .build(),
+                                        contentDescription = stringResource(R.string.cd_album_art, title),
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                        error = { ArtworkFallback() },
+                                        loading = { ArtworkFallback() },
+                                    )
+                                } else {
+                                    ArtworkFallback()
+                                }
+                            }
+                        }
+
+                        // Horizontal fade mask from left artwork seamlessly into solid MiniPlayerCardColor
+                        Box(
+                            modifier = Modifier
+                                .width(130.dp)
+                                .fillMaxHeight()
+                                .align(Alignment.CenterStart)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colorStops = arrayOf(
+                                            0.0f to MiniPlayerCardColor.copy(alpha = 0.12f),
+                                            0.36f to MiniPlayerCardColor.copy(alpha = 0.28f),
+                                            0.70f to MiniPlayerCardColor.copy(alpha = 0.86f),
+                                            1.0f to MiniPlayerCardColor,
+                                        ),
+                                    ),
+                                ),
+                        )
+
+                        // Soft top/bottom tint to keep the rounded edge clean against bright covers
+                        Box(
+                            modifier = Modifier
+                                .width(130.dp)
+                                .fillMaxHeight()
+                                .align(Alignment.CenterStart)
+                                .background(
+                                    Brush.verticalGradient(
+                                        colorStops = arrayOf(
+                                            0.0f to Color.Black.copy(alpha = 0.22f),
+                                            0.3f to Color.Transparent,
+                                            0.7f to Color.Transparent,
+                                            1.0f to Color.Black.copy(alpha = 0.30f),
+                                        ),
+                                    ),
+                                ),
+                        )
+
+                        // Foreground row: animated track title/subtitle + clean white Play/Pause & FastForward
                         Row(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .then(
-                                    if (allBlack) {
-                                        Modifier
-                                    } else {
-                                        Modifier.background(
-                                            brush = Brush.horizontalGradient(
-                                                colors = barColors.map { it.copy(alpha = 0.14f) },
-                                            ),
-                                        )
-                                    },
-                                )
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .fillMaxSize()
+                                .padding(start = 74.dp, end = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            TrackArtwork(
-                                albumArtUri = track.albumArtUri,
-                                title = track.title,
-                                modifier = Modifier.size(48.dp),
-                                cornerRadius = 12,
-                            )
-
-                            Column(
+                            AnimatedContent(
+                                targetState = track,
+                                transitionSpec = {
+                                    (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                                        slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 4 }) togetherWith
+                                        (fadeOut(tween(150)) +
+                                            slideOutVertically(tween(150)) { -it / 4 }) using SizeTransform(clip = false)
+                                },
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    text = track.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = track.artist,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                label = "mini_player_track_text",
+                            ) { current ->
+                                val subtitleText = rememberSubtitleText(current)
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                                ) {
+                                    Text(
+                                        text = current.title,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontSize = 15.sp,
+                                            lineHeight = 19.sp,
+                                        ),
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = subtitleText,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontSize = 12.5.sp,
+                                            lineHeight = 16.sp,
+                                        ),
+                                        color = Color.White.copy(alpha = 0.68f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
 
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(Brush.linearGradient(barColors)),
-                                contentAlignment = Alignment.Center,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(0.dp),
                             ) {
                                 IconButton(
                                     onClick = onTogglePlayPause,
@@ -286,28 +373,38 @@ fun MiniPlayer(
                                         contentDescription = stringResource(
                                             if (playbackState.isPlaying) R.string.cd_pause else R.string.cd_play,
                                         ),
-                                        tint = buttonTint,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(28.dp),
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = onSkipNext,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("mini_player_next"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.FastForward,
+                                        contentDescription = stringResource(R.string.cd_next_track),
+                                        tint = Color.White,
+                                        modifier = Modifier.size(26.dp),
                                     )
                                 }
                             }
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(3.dp)
-                                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .fillMaxWidth(fraction = progress)
-                                    .background(Brush.horizontalGradient(barColors)),
-                            )
                         }
                     }
                 }
             }
         }
     }
+}
+
+private fun rememberSubtitleText(track: AudioTrack): String {
+    val album = track.album.trim()
+    val hasAlbum = album.isNotEmpty() &&
+        !album.equals("Álbum desconocido", ignoreCase = true) &&
+        !album.equals("Importados", ignoreCase = true) &&
+        !album.equals(track.artist.trim(), ignoreCase = true)
+    return if (hasAlbum) "${track.artist} — $album" else track.artist
 }

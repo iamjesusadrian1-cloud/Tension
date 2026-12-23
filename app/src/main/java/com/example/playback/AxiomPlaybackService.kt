@@ -1,9 +1,12 @@
 package com.example.playback
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.annotation.OptIn
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -28,6 +31,7 @@ class AxiomPlaybackService : MediaSessionService() {
         super.onCreate()
         activeInstance = this
         NotificationHelper.ensureChannels(this)
+        setShowNotificationForIdlePlayer(SHOW_NOTIFICATION_FOR_IDLE_PLAYER_ALWAYS)
 
         val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
             .setChannelId(NotificationHelper.CHANNEL_PLAYBACK)
@@ -42,15 +46,35 @@ class AxiomPlaybackService : MediaSessionService() {
         val favUri = controller.playbackState.value.currentTrack?.contentUri
         currentIsFavorite = favUri != null && latestIsFavorite
 
-        mediaSession = MediaSession.Builder(this, controller.player)
+        val session = MediaSession.Builder(this, controller.player)
             .setSessionActivity(createOpenPlayerPendingIntent())
             .setCallback(AxiomMediaSessionCallback())
             .setMediaButtonPreferences(listOf(buildFavoriteButton(currentIsFavorite)))
             .build()
+        mediaSession = session
+        addSession(session)
+
+        if (controller.player.mediaItemCount > 0) {
+            triggerNotificationUpdate()
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         return mediaSession
+    }
+
+    @OptIn(UnstableApi::class)
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        NotificationHelper.ensureChannels(this)
+        if (!PlaybackRuntime.isPlaybackNotificationEnabled() && !startInForegroundRequired) {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            runCatching {
+                NotificationManagerCompat.from(this)
+                    .cancel(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID)
+            }
+            return
+        }
+        super.onUpdateNotification(session, startInForegroundRequired)
     }
 
     @OptIn(UnstableApi::class)
@@ -74,6 +98,27 @@ class AxiomPlaybackService : MediaSessionService() {
     private fun refreshFavoriteButton(isFavorite: Boolean) {
         currentIsFavorite = isFavorite
         mediaSession?.setMediaButtonPreferences(listOf(buildFavoriteButton(isFavorite)))
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun syncPlaybackNotification() {
+        NotificationHelper.ensureChannels(this)
+        val session = mediaSession ?: return
+        if (session.player.mediaItemCount > 0) {
+            triggerNotificationUpdate()
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun hideNotificationIfNotForeground() {
+        val player = mediaSession?.player
+        if (player?.isPlaying != true) {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            runCatching {
+                NotificationManagerCompat.from(this)
+                    .cancel(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID)
+            }
+        }
     }
 
     @OptIn(UnstableApi::class)
@@ -143,9 +188,24 @@ class AxiomPlaybackService : MediaSessionService() {
         @Volatile
         private var latestIsFavorite: Boolean = false
 
+        fun isServiceActive(): Boolean = activeInstance != null
+
         fun updateFavoriteIcon(isFavorite: Boolean) {
             latestIsFavorite = isFavorite
             activeInstance?.refreshFavoriteButton(isFavorite)
+        }
+
+        fun syncActiveNotification(context: Context) {
+            val instance = activeInstance
+            if (instance != null) {
+                instance.syncPlaybackNotification()
+            } else {
+                PlaybackRuntime.ensurePlaybackServiceConnected(context)
+            }
+        }
+
+        fun hideNotificationIfPaused() {
+            activeInstance?.hideNotificationIfNotForeground()
         }
     }
 }

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
@@ -281,82 +282,48 @@ fun PlayerScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
-            // Top bar: down arrow, REPRODUCIENDO + TITLE - ARTIST, 3 dots
-            Row(
+            // Top bar: minimal centered drag handle bar (tap or swipe down to collapse)
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                IconButton(
-                    onClick = onCollapse,
+                Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .defaultMinSize(minWidth = 96.dp, minHeight = 48.dp)
+                        .clip(CircleShape)
+                        .clickable(
+                            onClickLabel = stringResource(R.string.cd_collapse_player),
+                            onClick = onCollapse,
+                        )
                         .testTag("player_back_button"),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = stringResource(R.string.cd_collapse_player),
-                        tint = fgPrimary,
-                        modifier = Modifier.size(32.dp),
+                    Box(
+                        modifier = Modifier
+                            .size(width = 44.dp, height = 4.5.dp)
+                            .clip(CircleShape)
+                            .background(fgPrimary.copy(alpha = 0.55f)),
                     )
                 }
 
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = stringResource(R.string.player_now_playing),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = fgPrimary,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp,
-                    )
-                    val headerSubtitle = if (track != null) {
-                        "${track.title} - ${track.artist}".uppercase()
-                    } else {
-                        ""
+                if (powerSavingModeEnabled) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.BatteryChargingFull,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.power_saving_player_pill),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
                     }
-                    Text(
-                        text = headerSubtitle,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = fgSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (powerSavingModeEnabled) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.BatteryChargingFull,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(12.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.power_saving_player_pill),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                }
-
-                IconButton(
-                    onClick = onOpenMoreMenu,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("player_more_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = stringResource(R.string.cd_more_options),
-                        tint = fgPrimary,
-                    )
                 }
             }
 
@@ -421,29 +388,48 @@ fun PlayerScreen(
                     )
                 }
 
-                IconButton(
-                    onClick = { if (track != null) onToggleFavorite(track) },
-                    enabled = track != null,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("player_favorite_button"),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
-                    Icon(
-                        imageVector = if (isFavorite) {
-                            Icons.Rounded.Favorite
-                        } else {
-                            Icons.Rounded.FavoriteBorder
-                        },
-                        contentDescription = stringResource(
-                            if (isFavorite) R.string.cd_unfavorite else R.string.cd_favorite,
-                        ),
-                        tint = if (isFavorite) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            fgPrimary
-                        },
-                        modifier = Modifier.size(28.dp),
-                    )
+                    IconButton(
+                        onClick = { if (track != null) onToggleFavorite(track) },
+                        enabled = track != null,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("player_favorite_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (isFavorite) {
+                                Icons.Rounded.Favorite
+                            } else {
+                                Icons.Rounded.FavoriteBorder
+                            },
+                            contentDescription = stringResource(
+                                if (isFavorite) R.string.cd_unfavorite else R.string.cd_favorite,
+                            ),
+                            tint = if (isFavorite) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                fgPrimary
+                            },
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onOpenMoreMenu,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("player_more_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = stringResource(R.string.cd_more_options),
+                            tint = fgPrimary,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
                 }
             }
 
@@ -866,13 +852,16 @@ fun PlayerScreen(
             expansionProgress = lyricsExpansion.value,
             playbackState = playbackState,
             lyricsData = currentTrackLyrics,
+            isFavorite = isFavorite,
+            powerSavingModeEnabled = powerSavingModeEnabled,
+            gradTop = gradTop,
+            gradMid = gradMid,
+            gradBot = gradBot,
             onTogglePlayPause = onTogglePlayPause,
+            onToggleFavorite = onToggleFavorite,
             onSeekTo = onSeekTo,
-            onSaveLyrics = onSaveLyrics,
-            onSaveStructuredLyrics = onSaveStructuredLyrics,
-            onShowLyricsMessage = onShowLyricsMessage,
-            onDeleteLyrics = onDeleteLyrics,
-            onImportLyricsError = onImportLyricsError,
+            onSkipNext = onSkipNext,
+            onSkipPrevious = onSkipPrevious,
             onDragDelta = { deltaY, heightPx ->
                 coroutineScope.launch {
                     val next = (lyricsExpansion.value - deltaY / heightPx).coerceIn(0f, 1f)

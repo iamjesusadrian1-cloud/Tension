@@ -53,7 +53,7 @@ fun buildAxiomMainGradientSpec(colors: List<Color>): AxiomGradientSpec {
                 bottomColor = c,
             )
         } else {
-            val stop = tuneMainUiStop(c, minL = 0.16f, maxL = 0.30f)
+            val stop = tuneMainUiStop(c, minL = 0.22f, maxL = 0.36f)
             AxiomGradientSpec(
                 rawColors = cleanColors,
                 topColor = stop,
@@ -62,8 +62,8 @@ fun buildAxiomMainGradientSpec(colors: List<Color>): AxiomGradientSpec {
             )
         }
     } else if (cleanColors.size == 2) {
-        val top = tuneMainUiStop(cleanColors[0], minL = 0.19f, maxL = 0.36f)
-        val bot = tuneMainUiStop(cleanColors[1], minL = 0.14f, maxL = 0.28f)
+        val top = tuneMainUiStop(cleanColors[0], minL = 0.22f, maxL = 0.38f)
+        val bot = tuneMainUiStop(cleanColors[1], minL = 0.18f, maxL = 0.34f)
         val mid = lerp(top, bot, 0.50f)
         AxiomGradientSpec(
             rawColors = cleanColors,
@@ -72,9 +72,9 @@ fun buildAxiomMainGradientSpec(colors: List<Color>): AxiomGradientSpec {
             bottomColor = bot,
         )
     } else {
-        val top = tuneMainUiStop(cleanColors[0], minL = 0.19f, maxL = 0.36f)
-        val mid = tuneMainUiStop(cleanColors[1], minL = 0.16f, maxL = 0.31f)
-        val bot = tuneMainUiStop(cleanColors[2], minL = 0.13f, maxL = 0.26f)
+        val top = tuneMainUiStop(cleanColors[0], minL = 0.22f, maxL = 0.38f)
+        val mid = tuneMainUiStop(cleanColors[1], minL = 0.20f, maxL = 0.36f)
+        val bot = tuneMainUiStop(cleanColors[2], minL = 0.18f, maxL = 0.34f)
         AxiomGradientSpec(
             rawColors = cleanColors,
             topColor = top,
@@ -119,29 +119,22 @@ fun Modifier.axiomMainGradientBackground(): Modifier = composed {
     )
 
     if (isSingleSolidBlack) {
-        this.background(gradTop)
+        this.background(Color.Black)
     } else {
         this
+            .background(Color.Black)
             .background(
-                brush = Brush.verticalGradient(
+                brush = Brush.horizontalGradient(
                     colors = listOf(gradTop, gradMid, gradBot),
-                ),
-            )
-            .background(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        gradMid.copy(alpha = 0.34f),
-                        Color.Transparent,
-                        gradTop.copy(alpha = 0.24f),
-                    ),
                 ),
             )
             .background(
                 brush = Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0.00f to Color.Black.copy(alpha = 0.12f),
-                        0.55f to Color.Black.copy(alpha = 0.18f),
-                        1.00f to Color.Black.copy(alpha = 0.32f),
+                        0.00f to Color.Black.copy(alpha = 0.08f),
+                        0.08f to Color.Black.copy(alpha = 0.48f),
+                        0.15f to Color.Black,
+                        1.00f to Color.Black,
                     ),
                 ),
             )

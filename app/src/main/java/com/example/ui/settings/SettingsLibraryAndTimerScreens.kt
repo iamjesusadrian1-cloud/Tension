@@ -346,6 +346,9 @@ fun NotificationSettingsSubScreen(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
         hasPermission = granted
+        if (granted) {
+            com.example.playback.PlaybackRuntime.onNotificationPermissionGranted(context)
+        }
     }
 
     LazyColumn(

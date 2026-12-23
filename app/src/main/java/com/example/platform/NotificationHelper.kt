@@ -45,6 +45,7 @@ object NotificationHelper {
         ).apply {
             description = context.getString(R.string.notif_channel_playback_desc)
             setShowBadge(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
 
         val sleepChannel = NotificationChannel(
@@ -69,11 +70,25 @@ object NotificationHelper {
         }
     }
 
+    fun shouldAutoPromptNotificationPermission(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        if (hasNotificationPermission(context)) return false
+        val prefs = context.getSharedPreferences("axiom_notif_prefs", Context.MODE_PRIVATE)
+        return !prefs.getBoolean("auto_prompted_post_notifications", false)
+    }
+
+    fun markNotificationPermissionPrompted(context: Context) {
+        context.getSharedPreferences("axiom_notif_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("auto_prompted_post_notifications", true)
+            .apply()
+    }
+
     fun notifyNewSongsAdded(context: Context, addedCount: Int) {
         if (addedCount <= 0 || !hasNotificationPermission(context)) return
         ensureChannels(context)
         val notification = NotificationCompat.Builder(context, CHANNEL_LIBRARY)
-            .setSmallIcon(R.drawable.ic_axiom_logo)
+            .setSmallIcon(R.drawable.ic_notif_axiom)
             .setContentTitle(context.getString(R.string.notif_new_songs_title))
             .setContentText(context.getString(R.string.notif_new_songs_body, addedCount))
             .setContentIntent(mainActivityPendingIntent(context))
@@ -97,7 +112,7 @@ object NotificationHelper {
             context.getString(R.string.notif_playback_paused, artist)
         }
         val notification = NotificationCompat.Builder(context, CHANNEL_PLAYBACK)
-            .setSmallIcon(R.drawable.ic_axiom_logo)
+            .setSmallIcon(R.drawable.ic_notif_axiom)
             .setContentTitle(title)
             .setContentText(statusText)
             .setContentIntent(mainActivityPendingIntent(context))
@@ -119,7 +134,7 @@ object NotificationHelper {
         if (!hasNotificationPermission(context)) return
         ensureChannels(context)
         val notification = NotificationCompat.Builder(context, CHANNEL_SLEEP_TIMER)
-            .setSmallIcon(R.drawable.ic_axiom_logo)
+            .setSmallIcon(R.drawable.ic_notif_axiom)
             .setContentTitle(context.getString(R.string.notif_sleep_finished_title))
             .setContentText(context.getString(R.string.notif_sleep_finished_body))
             .setContentIntent(mainActivityPendingIntent(context))
@@ -133,7 +148,7 @@ object NotificationHelper {
         if (songCount <= 0 || !hasNotificationPermission(context)) return
         ensureChannels(context)
         val notification = NotificationCompat.Builder(context, CHANNEL_LIBRARY)
-            .setSmallIcon(R.drawable.ic_axiom_logo)
+            .setSmallIcon(R.drawable.ic_notif_axiom)
             .setContentTitle(context.getString(R.string.notif_backup_reminder_title))
             .setContentText(context.getString(R.string.notif_backup_reminder_body, songCount))
             .setContentIntent(mainActivityPendingIntent(context))

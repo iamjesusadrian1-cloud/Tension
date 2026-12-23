@@ -19,8 +19,19 @@
     <string name="tab_playlists">Playlists</string>
     <string name="tab_artists">Artistas</string>
     <string name="tab_albums">Álbumes</string>
-    <string name="search_placeholder">Buscar canciones, artistas o álbumes…</string>
+    <string name="nav_songs">Canciones</string>
+    <string name="nav_library">Biblioteca</string>
+    <string name="nav_search">Buscar</string>
+    <string name="nav_stats">Estadísticas</string>
+    <string name="stats_most_played_section">Más escuchadas</string>
+    <string name="stats_recent_section">Escuchado recientemente</string>
+    <string name="search_header_title">Buscar</string>
+    <string name="search_albums_section">Álbumes</string>
+    <string name="search_history_section">Historial de búsqueda</string>
+    <string name="search_recommended_section">Recomendado para ti</string>
+    <string name="search_placeholder">Buscar canciones, álbumes, artistas…</string>
     <string name="action_scan_music">Escanear música del dispositivo</string>
+    <string name="action_rescan_music_discreet">Escanear nuevamente la música de mi dispositivo</string>
     <string name="action_import_audio">Importar archivos de audio</string>
     <string name="action_clear_search">Limpiar búsqueda</string>
     <string name="action_play_now">Reproducir ahora</string>
@@ -31,7 +42,7 @@
     <string name="action_delete_playlist">Eliminar playlist</string>
     <string name="action_reset_audio">Restablecer (1.0x / 0 st)</string>
     <string name="action_reset_accent">Usar acento de la paleta</string>
-    <string name="empty_songs_title">No hay canciones cargadas</string>
+    <string name="empty_songs_title">No tienes canciones en tu dispositivo</string>
     <string name="empty_songs_subtitle">Escanea tu biblioteca local o importa archivos de audio directamente desde el almacenamiento.</string>
     <string name="loading_songs_label">Cargando tu música…</string>
     <string name="empty_search_title">Sin resultados</string>
@@ -93,6 +104,17 @@
     <string name="player_lyrics_button">letras</string>
     <string name="player_lyrics_title">Letras</string>
     <string name="player_lyrics_empty">Esta pista local no incluye letras incrustadas.</string>
+    <string name="player_menu_lyrics_settings">Ajuste de letras</string>
+    <string name="lyrics_settings_edit_title">Editar o sincronizar letra</string>
+    <string name="lyrics_settings_edit_subtitle">Editor sencillo o sincronización línea por línea</string>
+    <string name="lyrics_settings_import_title">Importar archivo (.lrc / .txt)</string>
+    <string name="lyrics_settings_import_subtitle">Cargar letra desde el almacenamiento</string>
+    <string name="lyrics_settings_delete_title">Eliminar letra</string>
+    <string name="lyrics_settings_delete_subtitle">Quitar letra guardada de esta canción</string>
+    <string name="lyrics_next_song_label">Siguiente canción</string>
+    <string name="lyrics_status_synced">Sincronizada</string>
+    <string name="lyrics_status_plain">Sencilla</string>
+    <string name="lyrics_status_none">Sin letra</string>
     <string name="sheet_shuffle_label">Modo aleatorio</string>
     <string name="sheet_shuffle_on">Activado</string>
     <string name="sheet_shuffle_off">Desactivado</string>
@@ -130,7 +152,8 @@
     <string name="lyrics_edit_title">Editar letra</string>
     <string name="lyrics_edit_hint">Escribe o pega la letra (soporta formato [mm:ss] sincronizado)…</string>
     <string name="lyrics_save">Guardar</string>
-    <string name="lyrics_empty_hint">Este archivo de audio no incluye letra incrustada. Puedes cargar un archivo .lrc o escribirla con los botones de abajo.</string>
+    <string name="lyrics_empty_hint">No hay letra disponible para esta canción.</string>
+    <string name="lyrics_loading_hint">Buscando letra…</string>
     <string name="msg_lyrics_saved">Letra guardada.</string>
     <string name="msg_lyrics_deleted">Letra eliminada.</string>
     <string name="msg_lyrics_import_error">No se pudo leer el archivo de letra.</string>
@@ -447,4 +470,50 @@
     <string name="dev_clear_artist_cache_btn">Limpiar caché de fotos y banners</string>
     <string name="dev_cache_cleared_msg">Caché de retratos y banners de artistas limpiada.</string>
     <string name="dev_rescan_done_msg">Biblioteca reescaneada.</string>
+
+    <!-- First-Launch Onboarding -->
+    <string name="onboarding_welcome_prefix">Bienvenido a</string>
+    <string name="onboarding_welcome_brand_first">Sound</string>
+    <string name="onboarding_welcome_brand_second">Deck</string>
+    <string name="onboarding_welcome_subtitle">Tu reproductor de música, diseñado para que disfrutes de tus canciones favoritas en cualquier momento.</string>
+    <string name="onboarding_next">Siguiente</string>
+    <string name="onboarding_permissions_title_top">Permisos</string>
+    <string name="onboarding_permissions_title_bottom_first">para </string>
+    <string name="onboarding_permissions_title_bottom_second">empezar</string>
+    <string name="onboarding_permissions_subtitle">SoundDeck necesita algunos permisos para funcionar.</string>
+    <string name="onboarding_perm_media_title">Acceso a multimedia</string>
+    <string name="onboarding_perm_media_desc">Leemos tus archivos de música y audio para que puedas subir, organizar y reproducir tus canciones.</string>
+    <string name="onboarding_perm_notif_title">Notificaciones</string>
+    <string name="onboarding_perm_notif_desc">Activa este permiso para que el reproductor interactúe contigo y te avise sobre tus canciones, recomendaciones y más.</string>
+    <string name="onboarding_perm_allow">Permitir</string>
+    <string name="onboarding_perm_allowed">Permitido</string>
+    <string name="onboarding_name_title">¿Cómo te\nllamamos?</string>
+    <string name="onboarding_name_subtitle">Tu nombre nos ayuda a saludarte como corresponde y a adaptar SoundDeck a tu forma de escuchar.</string>
+    <string name="onboarding_name_label">Tu nombre</string>
+    <string name="onboarding_name_placeholder">Escribe tu nombre</string>
+    <string name="onboarding_name_hint">Puedes cambiarlo cuando quieras en tu perfil.</string>
+
+    <!-- Home Header Greeting -->
+    <string name="greeting_morning">Buenos días</string>
+    <string name="greeting_afternoon">Buenas tardes</string>
+    <string name="greeting_evening">Buenas noches</string>
+
+    <!-- Profile Button & Expanding Menu -->
+    <string name="cd_profile_menu">Perfil</string>
+    <string name="cd_profile_photo">Foto de perfil</string>
+    <string name="profile_default_name">Usuario</string>
+    <string name="profile_edit_action">Editar perfil</string>
+    <string name="profile_option_settings">Ajustes</string>
+    <string name="profile_option_stats">Estadísticas</string>
+    <string name="profile_edit_dialog_title">Editar perfil</string>
+    <string name="profile_edit_name_label">Tu nombre</string>
+    <string name="profile_edit_change_photo">Cambiar foto</string>
+    <string name="profile_edit_add_photo">Añadir foto</string>
+    <string name="profile_edit_remove_photo">Quitar foto</string>
+    <string name="profile_edit_save">Guardar</string>
+    <string name="profile_photo_updated">Foto de perfil actualizada.</string>
+    <string name="profile_photo_error">No se pudo cargar la foto seleccionada.</string>
+    <string name="profile_saved_msg">Perfil actualizado.</string>
+    <string name="cd_connection_online">Conectado a internet</string>
+    <string name="cd_connection_offline">Sin conexión a internet</string>
 </resources>

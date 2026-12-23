@@ -35,6 +35,7 @@ import com.example.model.TrashTrackItem
 import com.example.platform.DevicePlatformInfo
 import com.example.platform.NotificationHelper
 import com.example.platform.PlatformDetector
+import com.example.playback.AxiomPlaybackService
 import com.example.playback.DspEngineType
 import com.example.playback.PlaybackController
 import com.example.playback.PlaybackRuntime
@@ -58,19 +59,29 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class HomeNavSection(
+    @StringRes val titleRes: Int,
+    val testTag: String,
+) {
+    SONGS(titleRes = R.string.nav_songs, testTag = "nav_songs"),
+    LIBRARY(titleRes = R.string.nav_library, testTag = "nav_library"),
+    SEARCH(titleRes = R.string.nav_search, testTag = "nav_search"),
+    STATS(titleRes = R.string.nav_stats, testTag = "nav_stats"),
+}
 
 enum class LibraryTab(
     @StringRes val titleRes: Int,
     val testTag: String,
 ) {
     SONGS(titleRes = R.string.tab_songs, testTag = "tab_songs"),
-    PLAYLISTS(titleRes = R.string.tab_playlists, testTag = "tab_playlists"),
     ARTISTS(titleRes = R.string.tab_artists, testTag = "tab_artists"),
+    PLAYLISTS(titleRes = R.string.tab_playlists, testTag = "tab_playlists"),
     ALBUMS(titleRes = R.string.tab_albums, testTag = "tab_albums"),
 }
 
@@ -147,7 +158,8 @@ data class AlbumGroup(
 data class HomeUiState(
     val currentDestination: AxiomDestination = AxiomDestination.HOME,
     val playerReturnDestination: AxiomDestination = AxiomDestination.HOME,
-    val selectedTab: LibraryTab = LibraryTab.SONGS,
+    val selectedNavSection: HomeNavSection = HomeNavSection.SONGS,
+    val selectedTab: LibraryTab = LibraryTab.ARTISTS,
     val platformInfo: DevicePlatformInfo = DevicePlatformInfo(),
     val activePalette: AxiomThemePalette = AxiomThemePalette.NEON_VICE,
     val customAccent: Color? = Color(0xFF000000),
@@ -160,6 +172,8 @@ data class HomeUiState(
     ),
     val sortOrder: SongSortOrder = SongSortOrder.ALPHABETICAL_AZ,
     val searchQuery: String = "",
+    val isSearchInputActive: Boolean = false,
+    val searchHistory: List<String> = emptyList(),
     val hasAudioPermission: Boolean = false,
     val allTracks: List<AudioTrack> = emptyList(),
     val sortedTracks: List<AudioTrack> = emptyList(),
@@ -179,6 +193,7 @@ data class HomeUiState(
     val favoriteTracks: List<AudioTrack> = emptyList(),
     val recentTracks: List<AudioTrack> = emptyList(),
     val mostPlayedTracks: List<AudioTrack> = emptyList(),
+    val recommendedTracks: List<AudioTrack> = emptyList(),
     val libraryStats: LibraryStats = LibraryStats(),
     val equalizer: EqualizerState = EqualizerState(),
     val audioSettings: AudioSettingsState = AudioSettingsState(),
@@ -192,19 +207,29 @@ data class HomeUiState(
     val demoModeEnabled: Boolean = false,
     val customAppHeaderName: String = "",
     val isInitialLibraryLoading: Boolean = false,
+    val onboardingCompleted: Boolean = true,
+    val userDisplayName: String = "",
+    val userAvatarPath: String? = null,
 )
 
 private data class LocalUiFilterState(
     val currentDestination: AxiomDestination = AxiomDestination.HOME,
     val playerReturnDestination: AxiomDestination = AxiomDestination.HOME,
-    val selectedTab: LibraryTab = LibraryTab.SONGS,
+    val selectedNavSection: HomeNavSection = HomeNavSection.SONGS,
+    val selectedTab: LibraryTab = LibraryTab.ARTISTS,
     val platformInfo: DevicePlatformInfo = DevicePlatformInfo(),
     val searchQuery: String = "",
+    val isSearchInputActive: Boolean = false,
+    val searchHistory: List<String> = emptyList(),
     val hasAudioPermission: Boolean = false,
     val selectedPlaylistId: Long? = null,
     val selectedArtistName: String? = null,
     val powerSavingModeEnabled: Boolean = false,
     val customAppHeaderName: String = "",
+    val recommendationSeed: Long = System.currentTimeMillis(),
+    val onboardingCompleted: Boolean = false,
+    val userDisplayName: String = "",
+    val userAvatarPath: String? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -227,9 +252,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val localFilterState = MutableStateFlow(
         LocalUiFilterState(
             platformInfo = initialPlatformInfo,
+            searchHistory = loadSearchHistory(),
             hasAudioPermission = initialHasAudioPermission,
             powerSavingModeEnabled = powerPrefs.getBoolean("power_saving_mode", false),
             customAppHeaderName = powerPrefs.getString("custom_app_header_name", "").orEmpty(),
+            onboardingCompleted = powerPrefs.getBoolean("onboarding_completed", false),
+            userDisplayName = powerPrefs.getString("user_display_name", "").orEmpty(),
+            userAvatarPath = loadValidAvatarPath(),
         ),
     )
 
@@ -338,23 +367,23 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 flowOf(TrackLyricsData())
             } else {
                 repository.observeSavedLyrics(track.contentUri)
-                    .mapLatest { savedEntity ->
+                    .transformLatest { savedEntity ->
                         if (savedEntity != null) {
                             if (savedEntity.rawLyrics.isBlank()) {
-                                TrackLyricsData()
+                                emit(TrackLyricsData())
                             } else {
-                                LyricsExtractor.parseLyrics(savedEntity.rawLyrics, isUserSaved = true)
+                                emit(LyricsExtractor.parseLyrics(savedEntity.rawLyrics, isUserSaved = true))
                             }
                         } else {
-                            val extracted = repository.extractEmbeddedLyricsSilently(track)
-                            if (!extracted.isNullOrBlank()) {
-                                LyricsExtractor.parseLyrics(extracted, isUserSaved = false)
+                            emit(TrackLyricsData(isLoading = true))
+                            val resolved = repository.resolveTrackLyricsOnlineThenLocal(track)
+                            if (!resolved.isNullOrBlank()) {
+                                emit(LyricsExtractor.parseLyrics(resolved, isUserSaved = false))
                             } else {
-                                TrackLyricsData()
+                                emit(TrackLyricsData())
                             }
                         }
                     }
-                    .onStart { emit(TrackLyricsData()) }
             }
         }
 
@@ -457,6 +486,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             .mapNotNull { tracksByUri[it.contentUri] }
             .take(100)
             .toList()
+        val recommendedTracks = computeRecommendedTracks(
+            tracks = tracks,
+            statsByUri = statsByUri,
+            seed = filter.recommendationSeed,
+        )
 
         val libraryStats = computeLibraryStats(tracks, statsList)
 
@@ -505,6 +539,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         HomeUiState(
             currentDestination = filter.currentDestination,
             playerReturnDestination = filter.playerReturnDestination,
+            selectedNavSection = filter.selectedNavSection,
             selectedTab = filter.selectedTab,
             platformInfo = filter.platformInfo,
             activePalette = palette,
@@ -514,6 +549,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             savedCustomGradientColors = savedCustomGradientColors,
             sortOrder = sortOrder,
             searchQuery = filter.searchQuery,
+            isSearchInputActive = filter.isSearchInputActive,
+            searchHistory = filter.searchHistory,
             hasAudioPermission = filter.hasAudioPermission,
             allTracks = tracks,
             sortedTracks = sortedTracks,
@@ -533,6 +570,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             favoriteTracks = favoriteTracks,
             recentTracks = recentTracks,
             mostPlayedTracks = mostPlayedTracks,
+            recommendedTracks = recommendedTracks,
             libraryStats = libraryStats,
             equalizer = equalizerState,
             audioSettings = audioSettings,
@@ -546,6 +584,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             demoModeEnabled = prefs.demoModeEnabled,
             customAppHeaderName = filter.customAppHeaderName,
             isInitialLibraryLoading = isInitialLibraryLoading,
+            onboardingCompleted = filter.onboardingCompleted,
+            userDisplayName = filter.userDisplayName,
+            userAvatarPath = filter.userAvatarPath,
         )
     }
         .flowOn(Dispatchers.Default)
@@ -556,6 +597,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 platformInfo = initialPlatformInfo,
                 hasAudioPermission = initialHasAudioPermission,
                 isInitialLibraryLoading = initialHasAudioPermission,
+                onboardingCompleted = powerPrefs.getBoolean("onboarding_completed", false),
+                userDisplayName = powerPrefs.getString("user_display_name", "").orEmpty(),
+                userAvatarPath = loadValidAvatarPath(),
             ),
         )
 
@@ -596,6 +640,20 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     notifyBackupReminder = prefs.notifyBackupReminder,
                 )
                 PlaybackRuntime.updateNotificationSettings(latestNotificationSettings)
+            }
+        }
+        viewModelScope.launch {
+            while (true) {
+                delay(30_000L)
+                val current = localFilterState.value
+                if (current.selectedNavSection == HomeNavSection.SEARCH &&
+                    current.isSearchInputActive &&
+                    current.searchQuery.isBlank()
+                ) {
+                    localFilterState.update { state ->
+                        state.copy(recommendationSeed = nextRecommendationSeed(state.recommendationSeed))
+                    }
+                }
             }
         }
     }
@@ -639,6 +697,34 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     .thenBy { it.title.lowercase() },
             )
         }
+    }
+
+    private fun nextRecommendationSeed(previous: Long): Long {
+        val now = System.currentTimeMillis()
+        return if (now == previous) previous + 1L else now
+    }
+
+    private fun computeRecommendedTracks(
+        tracks: List<AudioTrack>,
+        statsByUri: Map<String, TrackStatsEntity>,
+        seed: Long,
+    ): List<AudioTrack> {
+        if (tracks.isEmpty()) return emptyList()
+        return tracks
+            .groupBy { statsByUri[it.contentUri]?.playCount ?: 0 }
+            .toSortedMap()
+            .entries
+            .flatMap { (playCount, bucket) ->
+                val bucketSeed = seed xor (playCount.toLong() * 0x7F4A7C159E3779B9L)
+                val rng = kotlin.random.Random(bucketSeed)
+                bucket
+                    .sortedWith(
+                        compareBy<AudioTrack> { statsByUri[it.contentUri]?.listenedMs ?: 0L }
+                            .thenBy { it.contentUri },
+                    )
+                    .shuffled(rng)
+            }
+            .take(4)
     }
 
     private fun computeLibraryStats(
@@ -841,12 +927,83 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun selectNavSection(section: HomeNavSection) {
+        localFilterState.update { state ->
+            val resetSearch = section != HomeNavSection.SEARCH
+            state.copy(
+                currentDestination = AxiomDestination.HOME,
+                selectedNavSection = section,
+                searchQuery = if (resetSearch) "" else state.searchQuery,
+                isSearchInputActive = if (resetSearch) false else state.isSearchInputActive,
+                recommendationSeed = if (section == HomeNavSection.SEARCH) {
+                    nextRecommendationSeed(state.recommendationSeed)
+                } else {
+                    state.recommendationSeed
+                },
+            )
+        }
+    }
+
     fun selectTab(tab: LibraryTab) {
         localFilterState.update { it.copy(selectedTab = tab) }
     }
 
+    fun setSearchInputActive(active: Boolean) {
+        localFilterState.update { state ->
+            state.copy(
+                isSearchInputActive = active,
+                searchQuery = if (!active) "" else state.searchQuery,
+                recommendationSeed = if (active) {
+                    nextRecommendationSeed(state.recommendationSeed)
+                } else {
+                    state.recommendationSeed
+                },
+            )
+        }
+    }
+
     fun updateSearchQuery(query: String) {
         localFilterState.update { it.copy(searchQuery = query) }
+    }
+
+    fun recordSearchHistory(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.length < 2) return
+        val updated = buildList {
+            add(trimmed)
+            localFilterState.value.searchHistory.forEach { existing ->
+                if (!existing.equals(trimmed, ignoreCase = true) && size < 6) {
+                    add(existing)
+                }
+            }
+        }
+        saveSearchHistory(updated)
+        localFilterState.update { it.copy(searchHistory = updated) }
+    }
+
+    fun removeSearchHistoryItem(query: String) {
+        val updated = localFilterState.value.searchHistory.filterNot { it == query }
+        saveSearchHistory(updated)
+        localFilterState.update { it.copy(searchHistory = updated) }
+    }
+
+    private fun loadSearchHistory(): List<String> {
+        val raw = powerPrefs.getString("search_history_json", null) ?: return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val item = arr.optString(i).trim()
+                    if (item.isNotEmpty()) add(item)
+                }
+            }.take(6)
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveSearchHistory(history: List<String>) {
+        val arr = org.json.JSONArray()
+        history.take(6).forEach { arr.put(it) }
+        powerPrefs.edit().putString("search_history_json", arr.toString()).apply()
     }
 
     fun setSortOrder(order: SongSortOrder) {
@@ -860,6 +1017,80 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         if (initialAutoScanConsumed) return false
         initialAutoScanConsumed = true
         return true
+    }
+
+    fun completeOnboarding(userName: String) {
+        val cleaned = userName.trim().take(40)
+        powerPrefs.edit()
+            .putBoolean("onboarding_completed", true)
+            .putString("user_display_name", cleaned)
+            .apply()
+        val hasAudio = checkAudioPermission()
+        localFilterState.update {
+            it.copy(
+                onboardingCompleted = true,
+                userDisplayName = cleaned,
+                hasAudioPermission = hasAudio,
+            )
+        }
+        if (hasAudio) {
+            refreshLibrary()
+        }
+    }
+
+    private fun loadValidAvatarPath(): String? {
+        val path = powerPrefs.getString("user_avatar_path", null)?.takeIf { it.isNotBlank() } ?: return null
+        return if (java.io.File(path).exists()) path else null
+    }
+
+    fun updateUserDisplayName(userName: String) {
+        val cleaned = userName.trim().take(40)
+        powerPrefs.edit()
+            .putString("user_display_name", cleaned)
+            .apply()
+        localFilterState.update { it.copy(userDisplayName = cleaned) }
+    }
+
+    fun updateUserAvatar(sourceUri: Uri, onComplete: (Boolean) -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val savedPath = runCatching {
+                val app = getApplication<Application>()
+                val oldPath = powerPrefs.getString("user_avatar_path", null)
+                val destFile = java.io.File(app.filesDir, "user_profile_avatar_${System.currentTimeMillis()}.jpg")
+                app.contentResolver.openInputStream(sourceUri)?.use { input ->
+                    destFile.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                } ?: return@runCatching null
+                if (!destFile.exists() || destFile.length() == 0L) {
+                    destFile.delete()
+                    return@runCatching null
+                }
+                if (!oldPath.isNullOrBlank() && oldPath != destFile.absolutePath) {
+                    runCatching { java.io.File(oldPath).delete() }
+                }
+                destFile.absolutePath
+            }.getOrNull()
+
+            if (savedPath != null) {
+                powerPrefs.edit().putString("user_avatar_path", savedPath).apply()
+                localFilterState.update { it.copy(userAvatarPath = savedPath) }
+            }
+            withContext(Dispatchers.Main) {
+                onComplete(savedPath != null)
+            }
+        }
+    }
+
+    fun clearUserAvatar() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val oldPath = powerPrefs.getString("user_avatar_path", null)
+            if (!oldPath.isNullOrBlank()) {
+                runCatching { java.io.File(oldPath).delete() }
+            }
+            powerPrefs.edit().remove("user_avatar_path").apply()
+            localFilterState.update { it.copy(userAvatarPath = null) }
+        }
     }
 
     fun onPermissionUpdated(granted: Boolean) {
@@ -1239,8 +1470,16 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setNotifyPlaybackStatus(enabled: Boolean) {
+        val updated = latestNotificationSettings.copy(notifyPlaybackStatus = enabled)
+        latestNotificationSettings = updated
+        PlaybackRuntime.updateNotificationSettings(updated)
         updatePreferences { it.copy(notifyPlaybackStatus = enabled) }
         NotificationHelper.clearPlaybackNotification(getApplication())
+        if (enabled) {
+            AxiomPlaybackService.syncActiveNotification(getApplication())
+        } else {
+            AxiomPlaybackService.hideNotificationIfPaused()
+        }
     }
 
     fun setNotifySleepTimer(enabled: Boolean) {

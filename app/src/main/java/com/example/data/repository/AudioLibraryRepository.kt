@@ -21,6 +21,8 @@ import com.example.data.local.TrackLyricsEntity
 import com.example.data.local.TrackOverrideEntity
 import com.example.data.local.TrackStatsEntity
 import com.example.data.local.UserPreferencesEntity
+import com.example.data.lyrics.LrclibClient
+import com.example.data.lyrics.LrclibFetchResult
 import com.example.data.lyrics.LyricsExtractor
 import com.example.model.AudioTrack
 import com.example.model.TRASH_RETENTION_DAYS
@@ -57,6 +59,7 @@ class AudioLibraryRepository(private val context: Context) {
     private val cachedMediaTrackDao = database.cachedMediaTrackDao()
     private val artistMediaFetcher: ArtistMediaFetcher by lazy { ArtistMediaFetcher(context) }
     private val extractedLyricsCache = ConcurrentHashMap<String, String>()
+    private val lrclibResolvedCache = ConcurrentHashMap<String, String>()
     private val discoveredLyricsUris = MutableStateFlow<Set<String>>(emptySet())
 
     private val mediaScanMutex = Mutex()
@@ -533,6 +536,7 @@ class AudioLibraryRepository(private val context: Context) {
 
     suspend fun saveTrackLyrics(contentUri: String, rawLyrics: String) {
         extractedLyricsCache[contentUri] = rawLyrics
+        lrclibResolvedCache.remove(contentUri)
         trackLyricsDao.upsertLyrics(
             TrackLyricsEntity(
                 contentUri = contentUri,
@@ -560,6 +564,7 @@ class AudioLibraryRepository(private val context: Context) {
 
     suspend fun deleteTrackLyrics(contentUri: String) {
         extractedLyricsCache[contentUri] = ""
+        lrclibResolvedCache.remove(contentUri)
         discoveredLyricsUris.value = discoveredLyricsUris.value - contentUri
         trackLyricsDao.upsertLyrics(
             TrackLyricsEntity(
@@ -568,6 +573,33 @@ class AudioLibraryRepository(private val context: Context) {
                 updatedAt = System.currentTimeMillis(),
             ),
         )
+    }
+
+    suspend fun resolveTrackLyricsOnlineThenLocal(track: AudioTrack): String? {
+        lrclibResolvedCache[track.contentUri]?.let { cachedOnline ->
+            if (cachedOnline.isNotEmpty()) {
+                return cachedOnline
+            }
+            return extractEmbeddedLyricsSilently(track)
+        }
+
+        return when (val result = LrclibClient.fetchLyrics(track)) {
+            is LrclibFetchResult.Found -> {
+                lrclibResolvedCache[track.contentUri] = result.rawLyrics
+                discoveredLyricsUris.value = discoveredLyricsUris.value + track.contentUri
+                result.rawLyrics
+            }
+
+            LrclibFetchResult.NotFound -> {
+                lrclibResolvedCache[track.contentUri] = ""
+                extractEmbeddedLyricsSilently(track)
+            }
+
+            LrclibFetchResult.NetworkError -> {
+                // Do not cache network failure so subsequent retries can query LRCLIB online
+                extractEmbeddedLyricsSilently(track)
+            }
+        }
     }
 
     suspend fun extractEmbeddedLyricsSilently(track: AudioTrack): String? {
