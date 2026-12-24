@@ -49,25 +49,39 @@ jobs:
               exit 1
             fi
           fi
-          ACTUAL_SHA1=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey \
-            | awk -F'SHA1: ' '/SHA1:/ {gsub(/[:[:space:]]/, "", $2); print tolower($2); exit}')
-          EXPECTED_SHA1=$(python3 -c '
-          import json
-          data = json.load(open("app/google-services.json"))
-          for c in data.get("client", []):
-              pkg = c.get("client_info", {}).get("android_client_info", {}).get("package_name")
+          python3 - <<'PY'
+          import json, re, subprocess, sys
+
+          out = subprocess.check_output(
+              [
+                  "keytool", "-list", "-v",
+                  "-keystore", "debug.keystore",
+                  "-storepass", "android",
+                  "-alias", "androiddebugkey",
+              ],
+              text=True,
+              stderr=subprocess.STDOUT,
+          )
+          match = re.search(r"SHA1:\s*([0-9A-Fa-f:]+)", out)
+          actual_sha1 = re.sub(r"[^0-9a-fA-F]", "", match.group(1)).lower() if match else ""
+
+          expected_sha1 = ""
+          with open("app/google-services.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+          for client in data.get("client", []):
+              pkg = client.get("client_info", {}).get("android_client_info", {}).get("package_name")
               if pkg == "com.aistudio.axiomplayer.kxmpzq":
-                  for oc in c.get("oauth_client", []):
-                      if oc.get("client_type") == 1:
-                          print(oc.get("android_info", {}).get("certificate_hash", "").lower())
-                          raise SystemExit(0)
-          ')
-          echo "Keystore SHA-1: $ACTUAL_SHA1"
-          echo "Expected SHA-1: $EXPECTED_SHA1"
-          if [ -z "$ACTUAL_SHA1" ] || [ -z "$EXPECTED_SHA1" ] || [ "$ACTUAL_SHA1" != "$EXPECTED_SHA1" ]; then
-            echo "::error::El SHA-1 del keystore ($ACTUAL_SHA1) no coincide con app/google-services.json ($EXPECTED_SHA1)."
-            exit 1
-          fi
+                  for oauth_client in client.get("oauth_client", []):
+                      if oauth_client.get("client_type") == 1:
+                          expected_sha1 = oauth_client.get("android_info", {}).get("certificate_hash", "").lower()
+                          break
+
+          print(f"Keystore SHA-1: {actual_sha1}")
+          print(f"Expected SHA-1: {expected_sha1}")
+          if not actual_sha1 or not expected_sha1 or actual_sha1 != expected_sha1:
+              print(f"::error::El SHA-1 del keystore ({actual_sha1}) no coincide con app/google-services.json ({expected_sha1}).")
+              sys.exit(1)
+          PY
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
