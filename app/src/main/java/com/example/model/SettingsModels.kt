@@ -3,6 +3,11 @@ package com.example.model
 const val TRASH_RETENTION_DAYS = 15
 const val TRASH_RETENTION_MS = TRASH_RETENTION_DAYS * 24L * 60L * 60L * 1000L
 
+enum class LyricsSyncStyle {
+    PHRASE,
+    WORD,
+}
+
 data class TrashTrackItem(
     val track: AudioTrack,
     val deletedAtMs: Long,

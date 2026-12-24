@@ -88,6 +88,7 @@ import androidx.media3.common.Player
 import com.example.R
 import com.example.data.lyrics.TrackLyricsData
 import com.example.model.AudioTrack
+import com.example.model.LyricsSyncStyle
 import com.example.model.formatDuration
 import com.example.playback.PlaybackUiState
 import com.example.ui.components.TrackArtwork
@@ -101,6 +102,7 @@ fun PlayerScreen(
     powerSavingModeEnabled: Boolean = false,
     isExpanded: Boolean = true,
     currentTrackLyrics: TrackLyricsData = TrackLyricsData(),
+    lyricsSyncStyle: LyricsSyncStyle = LyricsSyncStyle.PHRASE,
     knownLyricsUris: Set<String> = emptySet(),
     snackbarHostState: SnackbarHostState? = null,
     onCollapse: () -> Unit,
@@ -892,6 +894,7 @@ fun PlayerScreen(
                     )
                 }
             },
+            lyricsSyncStyle = lyricsSyncStyle,
         )
 
         QueueOverlay(

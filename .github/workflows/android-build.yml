@@ -32,15 +32,41 @@ jobs:
             "$SDKMANAGER" --install "platforms;android-36.1" "platform-tools" "build-tools;36.0.0" || true
           fi
 
-      - name: Prepare debug keystore
+      - name: Verify Google Services config
+        run: |
+          if [ ! -s app/google-services.json ]; then
+            echo "::error::Falta app/google-services.json; Google Drive OAuth no funcionará en el APK."
+            exit 1
+          fi
+
+      - name: Prepare and verify debug keystore (matches Google OAuth SHA-1)
         run: |
           if [ ! -s debug.keystore ]; then
             if [ -s debug.keystore.base64 ]; then
-              tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore || rm -f debug.keystore
+              tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
+            else
+              echo "::error::Falta debug.keystore.base64. No se generó un keystore nuevo para no romper Google Drive OAuth."
+              exit 1
             fi
-            if [ ! -s debug.keystore ]; then
-              keytool -genkeypair -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-            fi
+          fi
+          ACTUAL_SHA1=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey \
+            | awk -F'SHA1: ' '/SHA1:/ {gsub(/[:[:space:]]/, "", $2); print tolower($2); exit}')
+          EXPECTED_SHA1=$(python3 -c '
+          import json
+          data = json.load(open("app/google-services.json"))
+          for c in data.get("client", []):
+              pkg = c.get("client_info", {}).get("android_client_info", {}).get("package_name")
+              if pkg == "com.aistudio.axiomplayer.kxmpzq":
+                  for oc in c.get("oauth_client", []):
+                      if oc.get("client_type") == 1:
+                          print(oc.get("android_info", {}).get("certificate_hash", "").lower())
+                          raise SystemExit(0)
+          ')
+          echo "Keystore SHA-1: $ACTUAL_SHA1"
+          echo "Expected SHA-1: $EXPECTED_SHA1"
+          if [ -z "$ACTUAL_SHA1" ] || [ -z "$EXPECTED_SHA1" ] || [ "$ACTUAL_SHA1" != "$EXPECTED_SHA1" ]; then
+            echo "::error::El SHA-1 del keystore ($ACTUAL_SHA1) no coincide con app/google-services.json ($EXPECTED_SHA1)."
+            exit 1
           fi
 
       - name: Grant execute permission for gradlew

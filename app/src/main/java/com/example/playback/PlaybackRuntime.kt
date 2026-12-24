@@ -285,7 +285,7 @@ object PlaybackRuntime {
             if (restored != null) {
                 val (target, queue) = restored
                 val idx = queue.indexOfFirst { it.contentUri == target.contentUri }.coerceAtLeast(0)
-                val prev = if (idx > 0) queue[idx - 1] else queue.first()
+                val prev = if (idx > 0) queue[idx - 1] else queue.last()
                 controller.playTrack(prev, queue)
             }
         }

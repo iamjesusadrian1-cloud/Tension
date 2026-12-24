@@ -40,7 +40,7 @@ data class PlaybackUiState(
     val playbackSpeed: Float = 1.0f,
     val pitchSemitones: Float = 0.0f,
     val shuffleEnabled: Boolean = false,
-    val repeatMode: Int = Player.REPEAT_MODE_OFF,
+    val repeatMode: Int = Player.REPEAT_MODE_ALL,
     val hasNext: Boolean = false,
     val hasPrevious: Boolean = false,
 )
@@ -187,6 +187,7 @@ class PlaybackController(
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
             .apply {
+                repeatMode = Player.REPEAT_MODE_ALL
                 addListener(playerListener)
             }
     }
@@ -313,16 +314,32 @@ class PlaybackController(
     }
 
     fun skipNext() {
+        val itemCount = exoPlayer.mediaItemCount
+        if (itemCount <= 0) return
         if (exoPlayer.hasNextMediaItem()) {
             exoPlayer.seekToNextMediaItem()
+        } else if (itemCount > 1) {
+            exoPlayer.seekTo(0, 0L)
+            if (exoPlayer.playbackState == Player.STATE_IDLE) {
+                exoPlayer.prepare()
+            }
+        } else {
+            exoPlayer.seekTo(0L)
         }
     }
 
     fun skipPrevious() {
-        if (exoPlayer.currentPosition > 3000L || !exoPlayer.hasPreviousMediaItem()) {
-            exoPlayer.seekTo(0L)
-        } else {
+        val itemCount = exoPlayer.mediaItemCount
+        if (itemCount <= 0) return
+        if (exoPlayer.hasPreviousMediaItem()) {
             exoPlayer.seekToPreviousMediaItem()
+        } else if (itemCount > 1) {
+            exoPlayer.seekTo(itemCount - 1, 0L)
+            if (exoPlayer.playbackState == Player.STATE_IDLE) {
+                exoPlayer.prepare()
+            }
+        } else {
+            exoPlayer.seekTo(0L)
         }
     }
 
@@ -704,8 +721,8 @@ class PlaybackController(
                 durationMs = duration,
                 shuffleEnabled = isQueueShuffled || exoPlayer.shuffleModeEnabled,
                 repeatMode = exoPlayer.repeatMode,
-                hasNext = exoPlayer.hasNextMediaItem(),
-                hasPrevious = exoPlayer.hasPreviousMediaItem() || exoPlayer.currentPosition > 0L,
+                hasNext = exoPlayer.hasNextMediaItem() || exoPlayer.mediaItemCount > 1,
+                hasPrevious = exoPlayer.hasPreviousMediaItem() || exoPlayer.mediaItemCount > 1 || exoPlayer.currentPosition > 0L,
             )
         }
     }
@@ -734,6 +751,7 @@ class PlaybackController(
                         crossfadeMs > 0L &&
                         dur > crossfadeMs + 1500L &&
                         exoPlayer.repeatMode != Player.REPEAT_MODE_ONE &&
+                        exoPlayer.mediaItemCount > 1 &&
                         exoPlayer.hasNextMediaItem() &&
                         currentTrack != null &&
                         crossfadeTriggerLockUri != currentTrack.contentUri

@@ -81,21 +81,7 @@ class GoogleDriveBackupManager(
     private val portableManifestFileName = "sounddeck_manifest.json"
 
     suspend fun fetchAccountEmail(accessToken: String): String? = withContext(Dispatchers.IO) {
-        val fromUserInfo = runCatching {
-            val req = Request.Builder()
-                .url("https://www.googleapis.com/oauth2/v3/userinfo")
-                .header("Authorization", "Bearer $accessToken")
-                .get()
-                .build()
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@runCatching null
-                val body = resp.body?.string() ?: return@runCatching null
-                JSONObject(body).optString("email").takeIf { it.isNotBlank() }
-            }
-        }.getOrNull()
-        if (!fromUserInfo.isNullOrBlank()) return@withContext fromUserInfo
-
-        runCatching {
+        val fromDriveAbout = runCatching {
             val req = Request.Builder()
                 .url("https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)")
                 .header("Authorization", "Bearer $accessToken")
@@ -105,6 +91,20 @@ class GoogleDriveBackupManager(
                 if (!resp.isSuccessful) return@runCatching null
                 val body = resp.body?.string() ?: return@runCatching null
                 JSONObject(body).optJSONObject("user")?.optString("emailAddress")?.takeIf { it.isNotBlank() }
+            }
+        }.getOrNull()
+        if (!fromDriveAbout.isNullOrBlank()) return@withContext fromDriveAbout
+
+        runCatching {
+            val req = Request.Builder()
+                .url("https://www.googleapis.com/oauth2/v3/userinfo")
+                .header("Authorization", "Bearer $accessToken")
+                .get()
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                val body = resp.body?.string() ?: return@runCatching null
+                JSONObject(body).optString("email").takeIf { it.isNotBlank() }
             }
         }.getOrNull()
     }
@@ -824,11 +824,18 @@ class GoogleDriveBackupManager(
             var encodeDone = false
             var muxerStarted = false
             var muxTrackIdx = -1
+            val startedAtMs = System.currentTimeMillis()
+            var idleIterations = 0
 
             while (!encodeDone) {
+                if (System.currentTimeMillis() - startedAtMs > 45_000L || idleIterations > 2_000) {
+                    return false
+                }
+                var progressed = false
                 if (!inputDone) {
                     val inIdx = dec.dequeueInputBuffer(5_000L)
                     if (inIdx >= 0) {
+                        progressed = true
                         val buf = dec.getInputBuffer(inIdx) ?: continue
                         val sampleSize = ext.readSampleData(buf, 0)
                         if (sampleSize < 0) {
@@ -844,6 +851,7 @@ class GoogleDriveBackupManager(
                 if (!decodeDone) {
                     val outIdx = dec.dequeueOutputBuffer(decInfo, 5_000L)
                     if (outIdx >= 0) {
+                        progressed = true
                         val decodedBuf = dec.getOutputBuffer(outIdx)
                         val isEos = (decInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
                         val encInIdx = enc.dequeueInputBuffer(10_000L)
@@ -883,6 +891,7 @@ class GoogleDriveBackupManager(
                 val encOutIdx = enc.dequeueOutputBuffer(encInfo, 5_000L)
                 when {
                     encOutIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        progressed = true
                         if (!muxerStarted) {
                             muxTrackIdx = mx.addTrack(enc.outputFormat)
                             mx.start()
@@ -890,6 +899,7 @@ class GoogleDriveBackupManager(
                         }
                     }
                     encOutIdx >= 0 -> {
+                        progressed = true
                         val encBuf = enc.getOutputBuffer(encOutIdx)
                         val isConfig = (encInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
                         if (!isConfig && encInfo.size > 0 && muxerStarted && encBuf != null) {
@@ -904,6 +914,11 @@ class GoogleDriveBackupManager(
                         }
                     }
                 }
+                if (progressed) {
+                    idleIterations = 0
+                } else {
+                    idleIterations++
+                }
             }
             muxerStarted
         }.getOrDefault(false).also {
@@ -917,11 +932,42 @@ class GoogleDriveBackupManager(
         }
     }
 
-    private fun driveHttpErrorMessage(code: Int, defaultMessage: String): String {
-        return when (code) {
-            401 -> "Tu sesión de Google Drive expiró (401). Vuelve a conectar tu cuenta."
-            403 -> "Permisos insuficientes en Google Drive (403). Reconecta tu cuenta y acepta el acceso."
-            else -> "$defaultMessage ($code)"
+    private fun driveHttpErrorMessage(
+        code: Int,
+        defaultMessage: String,
+        errorBody: String? = null,
+    ): String {
+        val parsed = runCatching {
+            val errObj = JSONObject(errorBody.orEmpty()).optJSONObject("error") ?: return@runCatching null
+            val reason = errObj.optJSONArray("errors")?.optJSONObject(0)?.optString("reason").orEmpty()
+            val message = errObj.optString("message").orEmpty()
+            reason to message
+        }.getOrNull()
+        val reason = parsed?.first.orEmpty()
+        val apiMessage = parsed?.second.orEmpty().take(120)
+
+        return when {
+            reason.equals("accessNotConfigured", ignoreCase = true) ||
+                apiMessage.contains("has not been used in project", ignoreCase = true) ||
+                apiMessage.contains("Google Drive API", ignoreCase = true) ->
+                "La API de Google Drive no está habilitada en el proyecto de la app ($code)."
+            reason.equals("storageQuotaExceeded", ignoreCase = true) ->
+                "No tienes espacio suficiente en Google Drive para completar la copia ($code)."
+            reason.equals("rateLimitExceeded", ignoreCase = true) ||
+                reason.equals("userRateLimitExceeded", ignoreCase = true) ->
+                "Google Drive limitó temporalmente las solicitudes ($code). Intenta en unos segundos."
+            code == 401 ->
+                "Tu sesión de Google Drive expiró (401). Vuelve a conectar tu cuenta."
+            code == 403 ->
+                if (reason.isNotBlank()) {
+                    "Permisos insuficientes en Google Drive (403: $reason). Reconecta tu cuenta y acepta el acceso."
+                } else {
+                    "Permisos insuficientes en Google Drive (403). Reconecta tu cuenta y acepta el acceso."
+                }
+            apiMessage.isNotBlank() ->
+                "$defaultMessage ($code: $apiMessage)"
+            else ->
+                "$defaultMessage ($code)"
         }
     }
 
@@ -935,7 +981,9 @@ class GoogleDriveBackupManager(
             .build()
         httpClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
-                throw IllegalStateException(driveHttpErrorMessage(resp.code, "Error de Google Drive"))
+                throw IllegalStateException(
+                    driveHttpErrorMessage(resp.code, "Error de Google Drive", resp.body?.string()),
+                )
             }
             val json = JSONObject(resp.body?.string().orEmpty())
             val files = json.optJSONArray("files") ?: return null
@@ -962,7 +1010,11 @@ class GoogleDriveBackupManager(
         httpClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
                 throw IllegalStateException(
-                    driveHttpErrorMessage(resp.code, "No se pudo crear la carpeta en Google Drive"),
+                    driveHttpErrorMessage(
+                        resp.code,
+                        "No se pudo crear la carpeta en Google Drive",
+                        resp.body?.string(),
+                    ),
                 )
             }
             val json = JSONObject(resp.body?.string().orEmpty())
@@ -980,7 +1032,9 @@ class GoogleDriveBackupManager(
             .build()
         httpClient.newCall(req).execute().use { resp ->
             if (resp.code == 401 || resp.code == 403) {
-                throw IllegalStateException(driveHttpErrorMessage(resp.code, "Error consultando Google Drive"))
+                throw IllegalStateException(
+                    driveHttpErrorMessage(resp.code, "Error consultando Google Drive", resp.body?.string()),
+                )
             }
             if (!resp.isSuccessful) return null
             val files = JSONObject(resp.body?.string().orEmpty()).optJSONArray("files") ?: return null
@@ -1012,6 +1066,11 @@ class GoogleDriveBackupManager(
             .get()
             .build()
         return httpClient.newCall(req).execute().use { resp ->
+            if (resp.code == 401 || resp.code == 403) {
+                throw IllegalStateException(
+                    driveHttpErrorMessage(resp.code, "Error descargando el índice de Google Drive", resp.body?.string()),
+                )
+            }
             if (!resp.isSuccessful) return@use null
             val bytes = resp.body?.bytes() ?: return@use null
             val jsonStr = runCatching { gunzipBytes(bytes) }.getOrNull() ?: return@use null
@@ -1050,7 +1109,11 @@ class GoogleDriveBackupManager(
         httpClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
                 throw IllegalStateException(
-                    driveHttpErrorMessage(resp.code, "No se pudo guardar el índice en Drive"),
+                    driveHttpErrorMessage(
+                        resp.code,
+                        "No se pudo guardar el índice en Drive",
+                        resp.body?.string(),
+                    ),
                 )
             }
         }
@@ -1082,7 +1145,11 @@ class GoogleDriveBackupManager(
         httpClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
                 throw IllegalStateException(
-                    driveHttpErrorMessage(resp.code, "Error subiendo pista a Drive"),
+                    driveHttpErrorMessage(
+                        resp.code,
+                        "Error subiendo pista a Drive",
+                        resp.body?.string(),
+                    ),
                 )
             }
             val json = JSONObject(resp.body?.string().orEmpty())

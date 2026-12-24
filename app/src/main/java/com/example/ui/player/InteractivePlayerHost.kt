@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import com.example.data.lyrics.TrackLyricsData
 import com.example.model.AudioTrack
+import com.example.model.LyricsSyncStyle
 import com.example.playback.PlaybackUiState
 import com.example.ui.components.MiniPlayer
 import kotlinx.coroutines.launch
@@ -43,6 +44,7 @@ fun InteractivePlayerHost(
     equalizerEnabled: Boolean,
     powerSavingModeEnabled: Boolean,
     currentTrackLyrics: TrackLyricsData,
+    lyricsSyncStyle: LyricsSyncStyle = LyricsSyncStyle.PHRASE,
     knownLyricsUris: Set<String>,
     snackbarHostState: SnackbarHostState,
     onExpandPlayer: () -> Unit,
@@ -196,6 +198,7 @@ fun InteractivePlayerHost(
                     powerSavingModeEnabled = powerSavingModeEnabled,
                     isExpanded = isPlayerExpanded,
                     currentTrackLyrics = currentTrackLyrics,
+                    lyricsSyncStyle = lyricsSyncStyle,
                     knownLyricsUris = knownLyricsUris,
                     snackbarHostState = snackbarHostState,
                     onCollapse = {

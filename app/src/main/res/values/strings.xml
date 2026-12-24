@@ -115,6 +115,10 @@
     <string name="lyrics_status_synced">Sincronizada</string>
     <string name="lyrics_status_plain">Sencilla</string>
     <string name="lyrics_status_none">Sin letra</string>
+    <string name="lyrics_sync_style_title">Estilo de sincronización</string>
+    <string name="lyrics_sync_style_subtitle">Elige cómo se resalta la letra al reproducir</string>
+    <string name="lyrics_sync_style_phrase">Por frase</string>
+    <string name="lyrics_sync_style_word">Por palabra</string>
     <string name="sheet_shuffle_label">Modo aleatorio</string>
     <string name="sheet_shuffle_on">Activado</string>
     <string name="sheet_shuffle_off">Desactivado</string>

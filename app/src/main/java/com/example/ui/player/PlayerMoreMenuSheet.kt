@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.ArrowCircleDown
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -63,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AudioTrack
+import com.example.model.LyricsSyncStyle
 import com.example.model.SleepTimerState
 import com.example.ui.components.TrackArtwork
 import java.util.Locale
@@ -368,6 +371,8 @@ fun LyricsSettingsBottomSheet(
     track: AudioTrack,
     hasLyrics: Boolean,
     lyricsStatusLabel: String,
+    lyricsSyncStyle: LyricsSyncStyle = LyricsSyncStyle.PHRASE,
+    onSelectLyricsSyncStyle: (LyricsSyncStyle) -> Unit = {},
     onOpenEditor: () -> Unit,
     onImportLrcFile: () -> Unit,
     onDeleteLyrics: () -> Unit,
@@ -417,6 +422,53 @@ fun LyricsSettingsBottomSheet(
                 }
             }
 
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.lyrics_sync_style_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.lyrics_sync_style_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        LyricsSyncStyleOptionPill(
+                            icon = Icons.AutoMirrored.Rounded.FormatAlignLeft,
+                            label = stringResource(R.string.lyrics_sync_style_phrase),
+                            selected = lyricsSyncStyle == LyricsSyncStyle.PHRASE,
+                            testTag = "lyrics_style_phrase_button",
+                            onClick = { onSelectLyricsSyncStyle(LyricsSyncStyle.PHRASE) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        LyricsSyncStyleOptionPill(
+                            icon = Icons.Rounded.TextFields,
+                            label = stringResource(R.string.lyrics_sync_style_word),
+                            selected = lyricsSyncStyle == LyricsSyncStyle.WORD,
+                            testTag = "lyrics_style_word_button",
+                            onClick = { onSelectLyricsSyncStyle(LyricsSyncStyle.WORD) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+
             LyricsSettingsActionCard(
                 icon = Icons.Rounded.Edit,
                 title = stringResource(R.string.lyrics_settings_edit_title),
@@ -452,6 +504,63 @@ fun LyricsSettingsBottomSheet(
                     onDismiss()
                     onDeleteLyrics()
                 },
+            )
+        }
+    }
+}
+
+@Composable
+private fun LyricsSyncStyleOptionPill(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val contentColor = if (selected) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    }
+    Surface(
+        modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        shape = RoundedCornerShape(14.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

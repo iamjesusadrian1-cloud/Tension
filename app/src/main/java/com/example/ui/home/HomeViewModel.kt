@@ -28,6 +28,7 @@ import com.example.model.EQ_MIN_DB
 import com.example.model.EqualizerPreset
 import com.example.model.EqualizerState
 import com.example.model.LibraryStats
+import com.example.model.LyricsSyncStyle
 import com.example.model.NotificationSettingsState
 import com.example.model.SleepTimerState
 import com.example.model.SongSortOrder
@@ -210,6 +211,7 @@ data class HomeUiState(
     val onboardingCompleted: Boolean = true,
     val userDisplayName: String = "",
     val userAvatarPath: String? = null,
+    val lyricsSyncStyle: LyricsSyncStyle = LyricsSyncStyle.PHRASE,
 )
 
 private data class LocalUiFilterState(
@@ -230,6 +232,7 @@ private data class LocalUiFilterState(
     val onboardingCompleted: Boolean = false,
     val userDisplayName: String = "",
     val userAvatarPath: String? = null,
+    val lyricsSyncStyle: LyricsSyncStyle = LyricsSyncStyle.PHRASE,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -259,6 +262,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             onboardingCompleted = powerPrefs.getBoolean("onboarding_completed", false),
             userDisplayName = powerPrefs.getString("user_display_name", "").orEmpty(),
             userAvatarPath = loadValidAvatarPath(),
+            lyricsSyncStyle = loadLyricsSyncStyle(),
         ),
     )
 
@@ -587,6 +591,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             onboardingCompleted = filter.onboardingCompleted,
             userDisplayName = filter.userDisplayName,
             userAvatarPath = filter.userAvatarPath,
+            lyricsSyncStyle = filter.lyricsSyncStyle,
         )
     }
         .flowOn(Dispatchers.Default)
@@ -600,6 +605,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 onboardingCompleted = powerPrefs.getBoolean("onboarding_completed", false),
                 userDisplayName = powerPrefs.getString("user_display_name", "").orEmpty(),
                 userAvatarPath = loadValidAvatarPath(),
+                lyricsSyncStyle = loadLyricsSyncStyle(),
             ),
         )
 
@@ -1041,6 +1047,19 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private fun loadValidAvatarPath(): String? {
         val path = powerPrefs.getString("user_avatar_path", null)?.takeIf { it.isNotBlank() } ?: return null
         return if (java.io.File(path).exists()) path else null
+    }
+
+    private fun loadLyricsSyncStyle(): LyricsSyncStyle {
+        val raw = powerPrefs.getString("lyrics_sync_style", LyricsSyncStyle.PHRASE.name)
+        return runCatching { LyricsSyncStyle.valueOf(raw ?: LyricsSyncStyle.PHRASE.name) }
+            .getOrDefault(LyricsSyncStyle.PHRASE)
+    }
+
+    fun setLyricsSyncStyle(style: LyricsSyncStyle) {
+        powerPrefs.edit()
+            .putString("lyrics_sync_style", style.name)
+            .apply()
+        localFilterState.update { it.copy(lyricsSyncStyle = style) }
     }
 
     fun updateUserDisplayName(userName: String) {

@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -78,6 +79,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -101,6 +103,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.lyrics.TrackLyricsData
 import com.example.model.AudioTrack
+import com.example.model.LyricsSyncStyle
 import com.example.model.formatDuration
 import com.example.playback.PlaybackUiState
 import com.example.ui.components.TrackArtwork
@@ -124,6 +127,7 @@ fun SyncedLyricsOverlay(
     onDragDelta: (deltaYPx: Float, containerHeightPx: Float) -> Unit,
     onDragEnd: (velocityYPx: Float, containerHeightPx: Float) -> Unit,
     onDismiss: () -> Unit,
+    lyricsSyncStyle: LyricsSyncStyle = LyricsSyncStyle.PHRASE,
     modifier: Modifier = Modifier,
 ) {
     val clampedProgress = expansionProgress.coerceIn(0f, 1f)
@@ -133,11 +137,19 @@ fun SyncedLyricsOverlay(
         val track = playbackState.currentTrack
         val totalDuration = playbackState.durationMs.coerceAtLeast(1L)
 
-        // Smooth 60fps position interpolation while playing for fluid word-by-word sweep
+        // Smooth 60fps position interpolation only when word-by-word sweep is active
         var smoothPositionMs by remember { mutableLongStateOf(playbackState.positionMs) }
-        LaunchedEffect(playbackState.positionMs, playbackState.isPlaying, playbackState.playbackSpeed, track?.contentUri) {
+        val needsFrameClock = playbackState.isPlaying &&
+            lyricsData.isSynced &&
+            lyricsSyncStyle == LyricsSyncStyle.WORD
+        LaunchedEffect(
+            playbackState.positionMs,
+            needsFrameClock,
+            playbackState.playbackSpeed,
+            track?.contentUri,
+        ) {
             smoothPositionMs = playbackState.positionMs
-            if (playbackState.isPlaying) {
+            if (needsFrameClock) {
                 val basePosition = playbackState.positionMs
                 var startFrameMs = -1L
                 while (true) {
@@ -496,8 +508,9 @@ fun SyncedLyricsOverlay(
                             ) {
                                 itemsIndexed(lyricsData.lines) { index, line ->
                                     val isActive = lyricsData.isSynced && index == activeIndex
+                                    val useWordMode = lyricsSyncStyle == LyricsSyncStyle.WORD
 
-                                    if (isActive) {
+                                    if (isActive && useWordMode) {
                                         val lineStartSec = line.timeSeconds ?: 0.0
                                         val nextSec = lyricsData.lines.getOrNull(index + 1)?.timeSeconds
                                         val totalSec = totalDuration / 1000.0
@@ -533,10 +546,16 @@ fun SyncedLyricsOverlay(
                                         val distance = if (activeIndex >= 0) abs(index - activeIndex) else (index + 1)
                                         val targetAlpha = when {
                                             !lyricsData.isSynced -> 0.88f
-                                            distance <= 1 -> 0.48f
-                                            else -> 0.40f
+                                            isActive -> 1.0f
+                                            distance <= 1 -> 0.44f
+                                            else -> 0.32f
                                         }
-                                        val blurRadius = if (lyricsData.isSynced && distance >= 2) {
+                                        val targetScale = when {
+                                            !lyricsData.isSynced -> 1.0f
+                                            isActive -> 1.0f
+                                            else -> 0.94f
+                                        }
+                                        val blurRadius = if (lyricsData.isSynced && !isActive && distance >= 2) {
                                             distantBlurDp
                                         } else {
                                             0.dp
@@ -544,20 +563,30 @@ fun SyncedLyricsOverlay(
 
                                         val textColor by animateColorAsState(
                                             targetValue = Color.White.copy(alpha = targetAlpha),
-                                            animationSpec = tween(220),
+                                            animationSpec = tween(240, easing = FastOutSlowInEasing),
                                             label = "lyric_line_color",
+                                        )
+                                        val lineScale by animateFloatAsState(
+                                            targetValue = targetScale,
+                                            animationSpec = tween(260, easing = FastOutSlowInEasing),
+                                            label = "lyric_line_scale",
                                         )
 
                                         Text(
                                             text = line.text,
                                             style = MaterialTheme.typography.headlineSmall.copy(
-                                                fontSize = 24.sp,
-                                                lineHeight = 33.sp,
+                                                fontSize = if (isActive) 27.sp else 24.sp,
+                                                lineHeight = if (isActive) 36.sp else 33.sp,
                                             ),
-                                            fontWeight = FontWeight.SemiBold,
+                                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
                                             color = textColor,
                                             modifier = Modifier
                                                 .fillMaxWidth()
+                                                .graphicsLayer {
+                                                    scaleX = lineScale
+                                                    scaleY = lineScale
+                                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                                }
                                                 .then(
                                                     if (blurRadius > 0.dp) {
                                                         Modifier.blur(

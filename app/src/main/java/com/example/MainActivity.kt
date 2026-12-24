@@ -445,6 +445,7 @@ class MainActivity : ComponentActivity() {
                         equalizerEnabled = uiState.equalizer.enabled,
                         powerSavingModeEnabled = uiState.powerSavingModeEnabled,
                         currentTrackLyrics = uiState.currentTrackLyrics,
+                        lyricsSyncStyle = uiState.lyricsSyncStyle,
                         knownLyricsUris = uiState.knownLyricsUris,
                         snackbarHostState = snackbarHostState,
                         onExpandPlayer = {
@@ -787,6 +788,8 @@ class MainActivity : ComponentActivity() {
                             track = currentTrack,
                             hasLyrics = hasLyrics,
                             lyricsStatusLabel = lyricsStatusLabel,
+                            lyricsSyncStyle = uiState.lyricsSyncStyle,
+                            onSelectLyricsSyncStyle = homeViewModel::setLyricsSyncStyle,
                             onOpenEditor = { showLyricsEditorDialog = true },
                             onImportLrcFile = {
                                 importLrcLauncher.launch(arrayOf("text/*", "application/octet-stream", "*/*"))
