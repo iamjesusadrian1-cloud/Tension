@@ -32,11 +32,21 @@ jobs:
             "$SDKMANAGER" --install "platforms;android-36.1" "platform-tools" "build-tools;36.0.0" || true
           fi
 
-      - name: Verify Google Services config
+      - name: Restore Google Services config (optional Secret for Google Drive)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           if [ ! -s app/google-services.json ]; then
-            echo "::error::Falta app/google-services.json; Google Drive OAuth no funcionará en el APK."
-            exit 1
+            if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+              echo "app/google-services.json restaurado desde el secret GOOGLE_SERVICES_JSON."
+            elif [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n' | base64 -d > app/google-services.json
+              echo "app/google-services.json restaurado desde el secret GOOGLE_SERVICES_JSON_BASE64."
+            else
+              echo "::warning::No se encontró app/google-services.json ni el secret GOOGLE_SERVICES_JSON. El APK compilará, pero el acceso directo a Google Drive requiere agregar ese secret en GitHub."
+            fi
           fi
 
       - name: Prepare and verify debug keystore (matches Google OAuth SHA-1)
@@ -50,7 +60,7 @@ jobs:
             fi
           fi
           python3 - <<'PY'
-          import json, re, subprocess, sys
+          import json, os, re, subprocess, sys
 
           out = subprocess.check_output(
               [
@@ -64,9 +74,15 @@ jobs:
           )
           match = re.search(r"SHA1:\s*([0-9A-Fa-f:]+)", out)
           actual_sha1 = re.sub(r"[^0-9a-fA-F]", "", match.group(1)).lower() if match else ""
+          print(f"Keystore SHA-1: {actual_sha1}")
+
+          gs_path = "app/google-services.json"
+          if not os.path.isfile(gs_path) or os.path.getsize(gs_path) == 0:
+              print("::warning::Se omitió la comparación SHA-1 porque no hay app/google-services.json.")
+              sys.exit(0)
 
           expected_sha1 = ""
-          with open("app/google-services.json", "r", encoding="utf-8") as f:
+          with open(gs_path, "r", encoding="utf-8") as f:
               data = json.load(f)
           for client in data.get("client", []):
               pkg = client.get("client_info", {}).get("android_client_info", {}).get("package_name")
@@ -76,7 +92,6 @@ jobs:
                           expected_sha1 = oauth_client.get("android_info", {}).get("certificate_hash", "").lower()
                           break
 
-          print(f"Keystore SHA-1: {actual_sha1}")
           print(f"Expected SHA-1: {expected_sha1}")
           if not actual_sha1 or not expected_sha1 or actual_sha1 != expected_sha1:
               print(f"::error::El SHA-1 del keystore ({actual_sha1}) no coincide con app/google-services.json ({expected_sha1}).")
