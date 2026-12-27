@@ -117,6 +117,7 @@ fun PlayerScreen(
     onShuffleQueue: () -> Unit = {},
     onPlayQueueIndex: (Int) -> Unit = {},
     onMoveQueueItem: (Int, Int) -> Unit = { _, _ -> },
+    onEditTransition: (AudioTrack, AudioTrack) -> Unit = { _, _ -> },
     onClearQueue: () -> Unit = {},
     onOpenEqualizer: () -> Unit,
     onOpenMoreMenu: () -> Unit,
@@ -905,6 +906,7 @@ fun PlayerScreen(
             onSeekTo = onSeekTo,
             onPlayQueueIndex = onPlayQueueIndex,
             onMoveQueueItem = onMoveQueueItem,
+            onEditTransition = onEditTransition,
             onSelectRepeatMode = onSelectRepeatMode,
             onShuffleQueue = onShuffleQueue,
             onDragDelta = { deltaY, heightPx ->

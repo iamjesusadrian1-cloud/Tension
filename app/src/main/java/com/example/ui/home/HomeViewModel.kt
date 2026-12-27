@@ -23,6 +23,7 @@ import com.example.data.repository.AudioLibraryRepository
 import com.example.model.AudioSettingsState
 import com.example.model.AudioTrack
 import com.example.model.DriveBackupState
+import com.example.model.EditTransitionSession
 import com.example.model.EQ_MAX_DB
 import com.example.model.EQ_MIN_DB
 import com.example.model.EqualizerPreset
@@ -32,6 +33,7 @@ import com.example.model.LyricsSyncStyle
 import com.example.model.NotificationSettingsState
 import com.example.model.SleepTimerState
 import com.example.model.SongSortOrder
+import com.example.model.TransitionConfig
 import com.example.model.TrashTrackItem
 import com.example.platform.DevicePlatformInfo
 import com.example.platform.NotificationHelper
@@ -42,6 +44,7 @@ import com.example.playback.PlaybackController
 import com.example.playback.PlaybackRuntime
 import com.example.playback.PlaybackUiState
 import com.example.playback.QueueShuffleResult
+import com.example.playback.SmartAutoMixEngine
 import com.example.ui.theme.AxiomThemePalette
 import kotlin.math.roundToInt
 import java.util.concurrent.ConcurrentHashMap
@@ -243,6 +246,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
     private val driveLiveStatus = MutableStateFlow(DriveLiveProgress())
     private var latestNotificationSettings = NotificationSettingsState()
+
+    private val _editTransitionSession = MutableStateFlow<EditTransitionSession?>(null)
+    val editTransitionSession: StateFlow<EditTransitionSession?> = _editTransitionSession
+    private var transitionLoadJob: Job? = null
 
     private val playbackController: PlaybackController
         get() = PlaybackRuntime.getController(getApplication())
@@ -1165,6 +1172,55 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun togglePlayPause() {
         playbackController.togglePlayPause()
+    }
+
+    fun pauseMainPlaybackForPreview() {
+        if (playbackController.playbackState.value.isPlaying) {
+            playbackController.togglePlayPause()
+        }
+    }
+
+    fun openEditTransition(trackA: AudioTrack, trackB: AudioTrack) {
+        transitionLoadJob?.cancel()
+        _editTransitionSession.value = EditTransitionSession(
+            trackA = trackA,
+            trackB = trackB,
+            config = TransitionConfig.defaultFor(trackA.contentUri, trackB.contentUri),
+            isLoading = true,
+        )
+        transitionLoadJob = viewModelScope.launch {
+            val savedConfig = repository.getTransitionConfig(trackA.contentUri, trackB.contentUri)
+            val analysisA = repository.getOrAnalyzeTrack(trackA)
+            val analysisB = repository.getOrAnalyzeTrack(trackB)
+            val smartRecommendation = SmartAutoMixEngine.recommend(
+                trackA = trackA,
+                trackB = trackB,
+                analysisA = analysisA,
+                analysisB = analysisB,
+            )
+            _editTransitionSession.value = EditTransitionSession(
+                trackA = trackA,
+                trackB = trackB,
+                analysisA = analysisA,
+                analysisB = analysisB,
+                config = savedConfig ?: smartRecommendation.config,
+                smartRecommendation = smartRecommendation,
+                isLoading = false,
+            )
+        }
+    }
+
+    fun saveTransitionConfig(config: TransitionConfig, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.saveTransitionConfig(config)
+            _editTransitionSession.value = null
+            onDone()
+        }
+    }
+
+    fun closeEditTransition() {
+        transitionLoadJob?.cancel()
+        _editTransitionSession.value = null
     }
 
     fun seekTo(positionMs: Long) {

@@ -520,4 +520,23 @@
     <string name="profile_saved_msg">Perfil actualizado.</string>
     <string name="cd_connection_online">Conectado a internet</string>
     <string name="cd_connection_offline">Sin conexión a internet</string>
+
+    <!-- AutoMix Edit Transition Modal -->
+    <string name="transition_edit_title">Edit transition</string>
+    <string name="transition_cancel">Cancel</string>
+    <string name="transition_save">Save</string>
+    <string name="transition_bpm_label">%1$d bpm</string>
+    <string name="transition_bars_label">%1$d bars</string>
+    <string name="transition_duration_hint">%.1fs mix</string>
+    <string name="transition_param_volume">Volume</string>
+    <string name="transition_param_eq">EQ</string>
+    <string name="transition_param_effects">Effects</string>
+    <string name="transition_analyzing">Analizando formas de onda y BPM…</string>
+    <string name="transition_saved_msg">Transición guardada.</string>
+    <string name="transition_menu_action">Editar transición (AutoMix)</string>
+    <string name="cd_transition_edit">Editar transición con la siguiente pista</string>
+    <string name="cd_transition_preview_play">Reproducir vista previa de transición</string>
+    <string name="cd_transition_preview_stop">Detener vista previa de transición</string>
+    <string name="cd_transition_bars_selector">Seleccionar compases de transición</string>
+    <string name="transition_smart_badge">IA Offline · %1$d%%</string>
 </resources>

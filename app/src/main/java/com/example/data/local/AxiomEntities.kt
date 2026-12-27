@@ -203,3 +203,30 @@ data class CachedMediaTrackEntity(
     val dateAddedMs: Long,
     val sortOrderIndex: Int,
 )
+
+@Entity(
+    tableName = "transition_configs",
+    primaryKeys = ["trackAId", "trackBId"],
+)
+data class TransitionConfigEntity(
+    val trackAId: String,
+    val trackBId: String,
+    val bars: Int = 4,
+    val offsetMs: Long = 0L,
+    val volumeMode: String = "FADE_IN_OUT",
+    val eqMode: String = "END_BASS_SWAP",
+    val effectMode: String = "NONE",
+    val preset: String = "AUTO",
+    val updatedAtMs: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "track_analysis")
+data class TrackAnalysisEntity(
+    @PrimaryKey val trackId: String,
+    val bpm: Float = 120f,
+    val waveformPeaksJson: String = "[]",
+    val cueInMs: Long = 0L,
+    val cueOutMs: Long = 0L,
+    val analyzedAtMs: Long = System.currentTimeMillis(),
+)
+

@@ -17,9 +17,11 @@ import com.example.data.local.KnownTrackUriEntity
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.PlaylistSummary
 import com.example.data.local.PlaylistTrackEntity
+import com.example.data.local.TrackAnalysisEntity
 import com.example.data.local.TrackLyricsEntity
 import com.example.data.local.TrackOverrideEntity
 import com.example.data.local.TrackStatsEntity
+import com.example.data.local.TransitionConfigEntity
 import com.example.data.local.UserPreferencesEntity
 import com.example.data.lyrics.LrclibClient
 import com.example.data.lyrics.LrclibFetchResult
@@ -27,7 +29,10 @@ import com.example.data.lyrics.LyricsExtractor
 import com.example.model.AudioTrack
 import com.example.model.TRASH_RETENTION_DAYS
 import com.example.model.TRASH_RETENTION_MS
+import com.example.model.TrackAnalysis
+import com.example.model.TransitionConfig
 import com.example.model.TrashTrackItem
+import com.example.playback.TrackAnalyzer
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
@@ -57,6 +62,8 @@ class AudioLibraryRepository(private val context: Context) {
     private val knownTrackUriDao = database.knownTrackUriDao()
     private val artistMediaDao = database.artistMediaDao()
     private val cachedMediaTrackDao = database.cachedMediaTrackDao()
+    private val transitionConfigDao = database.transitionConfigDao()
+    private val trackAnalysisDao = database.trackAnalysisDao()
     private val artistMediaFetcher: ArtistMediaFetcher by lazy { ArtistMediaFetcher(context) }
     private val extractedLyricsCache = ConcurrentHashMap<String, String>()
     private val lrclibResolvedCache = ConcurrentHashMap<String, String>()
@@ -1152,4 +1159,42 @@ class AudioLibraryRepository(private val context: Context) {
             Uri.fromFile(file).toString()
         }.getOrNull()
     }
+
+    fun observeTransitionConfig(trackAId: String, trackBId: String): Flow<TransitionConfig?> {
+        return transitionConfigDao.observeConfig(trackAId, trackBId).map { entity ->
+            entity?.let(TransitionConfig::fromEntity)
+        }
+    }
+
+    fun observeAllTransitionConfigs(): Flow<List<TransitionConfig>> {
+        return transitionConfigDao.observeAllConfigs().map { list ->
+            list.map(TransitionConfig::fromEntity)
+        }
+    }
+
+    suspend fun getTransitionConfig(trackAId: String, trackBId: String): TransitionConfig? {
+        return transitionConfigDao.getConfig(trackAId, trackBId)?.let(TransitionConfig::fromEntity)
+    }
+
+    suspend fun saveTransitionConfig(config: TransitionConfig) {
+        transitionConfigDao.upsertConfig(config.toEntity())
+    }
+
+    suspend fun deleteTransitionConfig(trackAId: String, trackBId: String) {
+        transitionConfigDao.deleteConfig(trackAId, trackBId)
+    }
+
+    suspend fun getOrAnalyzeTrack(track: AudioTrack): TrackAnalysis = withContext(Dispatchers.IO) {
+        val cached: TrackAnalysisEntity? = trackAnalysisDao.getAnalysis(track.contentUri)
+        if (cached != null) {
+            val parsed = TrackAnalysis.fromEntity(cached)
+            if (parsed.waveformPeaks.isNotEmpty() && parsed.bpm >= 60f) {
+                return@withContext parsed
+            }
+        }
+        val analyzed = TrackAnalyzer.analyzeTrack(context, track)
+        trackAnalysisDao.upsertAnalysis(analyzed.toEntity())
+        analyzed
+    }
 }
+

@@ -205,3 +205,34 @@ interface CachedMediaTrackDao {
         }
     }
 }
+
+@Dao
+interface TransitionConfigDao {
+    @Query("SELECT * FROM transition_configs WHERE trackAId = :trackAId AND trackBId = :trackBId LIMIT 1")
+    fun observeConfig(trackAId: String, trackBId: String): Flow<TransitionConfigEntity?>
+
+    @Query("SELECT * FROM transition_configs WHERE trackAId = :trackAId AND trackBId = :trackBId LIMIT 1")
+    suspend fun getConfig(trackAId: String, trackBId: String): TransitionConfigEntity?
+
+    @Query("SELECT * FROM transition_configs ORDER BY updatedAtMs DESC")
+    fun observeAllConfigs(): Flow<List<TransitionConfigEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertConfig(config: TransitionConfigEntity)
+
+    @Query("DELETE FROM transition_configs WHERE trackAId = :trackAId AND trackBId = :trackBId")
+    suspend fun deleteConfig(trackAId: String, trackBId: String)
+}
+
+@Dao
+interface TrackAnalysisDao {
+    @Query("SELECT * FROM track_analysis WHERE trackId = :trackId LIMIT 1")
+    fun observeAnalysis(trackId: String): Flow<TrackAnalysisEntity?>
+
+    @Query("SELECT * FROM track_analysis WHERE trackId = :trackId LIMIT 1")
+    suspend fun getAnalysis(trackId: String): TrackAnalysisEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAnalysis(analysis: TrackAnalysisEntity)
+}
+

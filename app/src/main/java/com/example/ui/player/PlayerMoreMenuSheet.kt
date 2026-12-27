@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.ArrowCircleDown
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.NotificationsNone
@@ -85,6 +86,7 @@ fun PlayerMoreMenuSheet(
     onShare: () -> Unit,
     onOpenLyricsSettings: () -> Unit,
     onOpenSpeedControls: () -> Unit,
+    onEditTransition: (() -> Unit)? = null,
     onSetAsRingtone: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onTogglePowerSaving: () -> Unit,
@@ -226,6 +228,19 @@ fun PlayerMoreMenuSheet(
                     onOpenSpeedControls()
                 },
             )
+
+            if (onEditTransition != null) {
+                PlayerMenuActionRow(
+                    icon = Icons.Rounded.GraphicEq,
+                    label = stringResource(R.string.transition_menu_action),
+                    iconTint = MaterialTheme.colorScheme.primary,
+                    testTag = "player_menu_edit_transition",
+                    onClick = {
+                        onDismiss()
+                        onEditTransition()
+                    },
+                )
+            }
 
             PlayerMenuActionRow(
                 icon = Icons.Rounded.NotificationsNone,

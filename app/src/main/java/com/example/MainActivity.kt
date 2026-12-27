@@ -64,6 +64,7 @@ import com.example.ui.home.ProfileMenuOverlay
 import com.example.ui.home.SearchScreen
 import com.example.ui.home.SelectPlaylistDialog
 import com.example.ui.player.AudioControlsBottomSheet
+import com.example.ui.player.EditTransitionModal
 import com.example.ui.player.EqualizerScreen
 import com.example.ui.player.InteractivePlayerHost
 import com.example.ui.player.LyricsEditorDialog
@@ -479,6 +480,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onPlayQueueIndex = homeViewModel::playQueueIndex,
                         onMoveQueueItem = homeViewModel::moveQueueItem,
+                        onEditTransition = homeViewModel::openEditTransition,
                         onClearQueue = {
                             if (homeViewModel.clearQueue()) {
                                 coroutineScope.launch {
@@ -720,6 +722,21 @@ class MainActivity : ComponentActivity() {
                                     showTrackActions = false,
                                 )
                             },
+                            onEditTransition = run {
+                                val nextQueueTrack = uiState.playback.queue.let { queue ->
+                                    val idx = uiState.playback.currentQueueIndex
+                                    when {
+                                        idx in queue.indices && idx + 1 < queue.size -> queue[idx + 1]
+                                        queue.size > 1 -> queue.first()
+                                        else -> null
+                                    }
+                                }
+                                if (nextQueueTrack != null && nextQueueTrack.contentUri != currentTrack.contentUri) {
+                                    { homeViewModel.openEditTransition(currentTrack, nextQueueTrack) }
+                                } else {
+                                    null
+                                }
+                            },
                             onSetAsRingtone = {
                                 if (TrackSystemActions.canWriteSystemSettings(context)) {
                                     coroutineScope.launch {
@@ -774,6 +791,25 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onDismiss = { showPlayerMoreMenu = false },
+                        )
+                    }
+
+                    val activeTransitionSession by homeViewModel.editTransitionSession.collectAsStateWithLifecycle()
+                    activeTransitionSession?.let { transitionSession ->
+                        EditTransitionModal(
+                            session = transitionSession,
+                            onPauseMainPlayback = homeViewModel::pauseMainPlaybackForPreview,
+                            onSave = { updatedConfig ->
+                                homeViewModel.saveTransitionConfig(updatedConfig) {
+                                    coroutineScope.launch {
+                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                        snackbarHostState.showSnackbar(
+                                            context.getString(R.string.transition_saved_msg),
+                                        )
+                                    }
+                                }
+                            },
+                            onDismiss = homeViewModel::closeEditTransition,
                         )
                     }
 

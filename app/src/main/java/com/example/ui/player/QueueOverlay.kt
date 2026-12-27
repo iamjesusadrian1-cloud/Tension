@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -97,6 +98,7 @@ fun QueueOverlay(
     onSeekTo: (Long) -> Unit,
     onPlayQueueIndex: (Int) -> Unit,
     onMoveQueueItem: (fromIndex: Int, toIndex: Int) -> Unit,
+    onEditTransition: (trackA: AudioTrack, trackB: AudioTrack) -> Unit = { _, _ -> },
     onSelectRepeatMode: (Int) -> Unit,
     onShuffleQueue: () -> Unit,
     onDragDelta: (deltaYPx: Float, containerHeightPx: Float) -> Unit,
@@ -451,6 +453,7 @@ fun QueueOverlay(
                                 ) { index, item ->
                                     val isCurrent = index == playbackState.currentQueueIndex
                                     val hasLyrics = item.contentUri in knownLyricsUris
+                                    val nextTrack = playbackState.queue.getOrNull(index + 1)
                                     QueueTrackRow(
                                         track = item,
                                         index = index,
@@ -459,6 +462,11 @@ fun QueueOverlay(
                                         isPlaying = playbackState.isPlaying,
                                         hasLyrics = hasLyrics,
                                         onPlayClick = { onPlayQueueIndex(index) },
+                                        onEditTransitionClick = if (nextTrack != null) {
+                                            { onEditTransition(item, nextTrack) }
+                                        } else {
+                                            null
+                                        },
                                         onMoveItem = onMoveQueueItem,
                                     )
                                 }
@@ -543,6 +551,7 @@ private fun QueueTrackRow(
     isPlaying: Boolean,
     hasLyrics: Boolean,
     onPlayClick: () -> Unit,
+    onEditTransitionClick: (() -> Unit)? = null,
     onMoveItem: (fromIndex: Int, toIndex: Int) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -645,6 +654,26 @@ private fun QueueTrackRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        if (onEditTransitionClick != null) {
+            IconButton(
+                onClick = onEditTransitionClick,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("queue_edit_transition_$index"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.GraphicEq,
+                    contentDescription = stringResource(R.string.cd_transition_edit),
+                    tint = if (isCurrent) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    },
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }

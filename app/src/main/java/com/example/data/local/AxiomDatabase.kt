@@ -21,8 +21,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         KnownTrackUriEntity::class,
         ArtistMediaEntity::class,
         CachedMediaTrackEntity::class,
+        TransitionConfigEntity::class,
+        TrackAnalysisEntity::class,
     ],
-    version = 18,
+    version = 19,
     exportSchema = false,
 )
 abstract class AxiomDatabase : RoomDatabase() {
@@ -37,6 +39,8 @@ abstract class AxiomDatabase : RoomDatabase() {
     abstract fun knownTrackUriDao(): KnownTrackUriDao
     abstract fun artistMediaDao(): ArtistMediaDao
     abstract fun cachedMediaTrackDao(): CachedMediaTrackDao
+    abstract fun transitionConfigDao(): TransitionConfigDao
+    abstract fun trackAnalysisDao(): TrackAnalysisDao
 
     companion object {
         @Volatile
@@ -289,6 +293,40 @@ abstract class AxiomDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `transition_configs` (
+                        `trackAId` TEXT NOT NULL,
+                        `trackBId` TEXT NOT NULL,
+                        `bars` INTEGER NOT NULL DEFAULT 4,
+                        `offsetMs` INTEGER NOT NULL DEFAULT 0,
+                        `volumeMode` TEXT NOT NULL DEFAULT 'FADE_IN_OUT',
+                        `eqMode` TEXT NOT NULL DEFAULT 'END_BASS_SWAP',
+                        `effectMode` TEXT NOT NULL DEFAULT 'NONE',
+                        `preset` TEXT NOT NULL DEFAULT 'AUTO',
+                        `updatedAtMs` INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(`trackAId`, `trackBId`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `track_analysis` (
+                        `trackId` TEXT NOT NULL,
+                        `bpm` REAL NOT NULL DEFAULT 120.0,
+                        `waveformPeaksJson` TEXT NOT NULL DEFAULT '[]',
+                        `cueInMs` INTEGER NOT NULL DEFAULT 0,
+                        `cueOutMs` INTEGER NOT NULL DEFAULT 0,
+                        `analyzedAtMs` INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(`trackId`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun getInstance(context: Context): AxiomDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -314,6 +352,7 @@ abstract class AxiomDatabase : RoomDatabase() {
                         MIGRATION_15_16,
                         MIGRATION_16_17,
                         MIGRATION_17_18,
+                        MIGRATION_18_19,
                     )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
