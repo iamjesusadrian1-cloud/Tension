@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -88,6 +89,7 @@ import androidx.media3.common.Player
 import com.example.R
 import com.example.data.lyrics.TrackLyricsData
 import com.example.model.AudioTrack
+import com.example.model.LiveTransitionUiState
 import com.example.model.LyricsSyncStyle
 import com.example.model.formatDuration
 import com.example.playback.PlaybackUiState
@@ -103,6 +105,7 @@ fun PlayerScreen(
     isExpanded: Boolean = true,
     currentTrackLyrics: TrackLyricsData = TrackLyricsData(),
     lyricsSyncStyle: LyricsSyncStyle = LyricsSyncStyle.PHRASE,
+    liveTransitionState: LiveTransitionUiState = LiveTransitionUiState(),
     knownLyricsUris: Set<String> = emptySet(),
     snackbarHostState: SnackbarHostState? = null,
     onCollapse: () -> Unit,
@@ -330,7 +333,7 @@ fun PlayerScreen(
                 }
             }
 
-            // Center large square artwork
+            // Center large square artwork OR Live "Transición en directo" dual artwork frame
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -338,24 +341,107 @@ fun PlayerScreen(
                     .padding(vertical = 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Surface(
-                    modifier = Modifier
-                        .widthIn(max = 340.dp)
-                        .fillMaxWidth(0.92f)
-                        .aspectRatio(1f),
-                    shape = RoundedCornerShape(22.dp),
-                    shadowElevation = 14.dp,
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                    ),
+                if (liveTransitionState.isActive &&
+                    liveTransitionState.trackA != null &&
+                    liveTransitionState.trackB != null
                 ) {
-                    TrackArtwork(
-                        albumArtUri = track?.albumArtUri,
-                        title = track?.title ?: "",
-                        modifier = Modifier.fillMaxSize(),
-                        cornerRadius = 22,
-                    )
+                    val liveYellow = Color(0xFFF5C518)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("live_transition_overlay"),
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = liveYellow.copy(alpha = 0.22f),
+                            border = BorderStroke(1.dp, liveYellow),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.transition_live_banner) +
+                                    if (liveTransitionState.presetLabel.isNotBlank()) " · ${liveTransitionState.presetLabel}" else "",
+                                color = liveYellow,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            )
+                        }
+
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth(0.96f)
+                                .widthIn(max = 360.dp),
+                            shape = RoundedCornerShape(22.dp),
+                            color = Color.Black.copy(alpha = 0.35f),
+                            shadowElevation = 14.dp,
+                            border = BorderStroke(2.5.dp, liveYellow),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    TrackArtwork(
+                                        albumArtUri = liveTransitionState.trackA.albumArtUri,
+                                        title = liveTransitionState.trackA.title,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .aspectRatio(1f)
+                                            .clip(RoundedCornerShape(14.dp)),
+                                        cornerRadius = 14,
+                                    )
+                                    TrackArtwork(
+                                        albumArtUri = liveTransitionState.trackB.albumArtUri,
+                                        title = liveTransitionState.trackB.title,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .aspectRatio(1f)
+                                            .clip(RoundedCornerShape(14.dp)),
+                                        cornerRadius = 14,
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(4.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.22f)),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(liveTransitionState.progress.coerceIn(0.05f, 1f))
+                                            .height(4.dp)
+                                            .clip(CircleShape)
+                                            .background(liveYellow),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Surface(
+                        modifier = Modifier
+                            .widthIn(max = 340.dp)
+                            .fillMaxWidth(0.92f)
+                            .aspectRatio(1f),
+                        shape = RoundedCornerShape(22.dp),
+                        shadowElevation = 14.dp,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        ),
+                    ) {
+                        TrackArtwork(
+                            albumArtUri = track?.albumArtUri,
+                            title = track?.title ?: "",
+                            modifier = Modifier.fillMaxSize(),
+                            cornerRadius = 22,
+                        )
+                    }
                 }
             }
 

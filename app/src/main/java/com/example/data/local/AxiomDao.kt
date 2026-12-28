@@ -12,13 +12,14 @@ data class PlaylistSummary(
     val name: String,
     val createdAt: Long,
     val trackCount: Int,
+    val isMixed: Boolean = false,
 )
 
 @Dao
 interface PlaylistDao {
     @Query(
         """
-        SELECT p.id, p.name, p.createdAt, COUNT(pt.entryId) AS trackCount
+        SELECT p.id, p.name, p.createdAt, COUNT(pt.entryId) AS trackCount, p.isMixed
         FROM playlists p
         LEFT JOIN playlist_tracks pt ON p.id = pt.playlistId
         GROUP BY p.id
@@ -30,14 +31,38 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlist_tracks WHERE playlistId = :playlistId ORDER BY addedAt ASC")
     fun observeTracksForPlaylist(playlistId: Long): Flow<List<PlaylistTrackEntity>>
 
+    @Query("SELECT * FROM playlist_tracks WHERE playlistId = :playlistId ORDER BY addedAt ASC")
+    suspend fun getTracksForPlaylist(playlistId: Long): List<PlaylistTrackEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPlaylist(playlist: PlaylistEntity): Long
+
+    @Query("UPDATE playlists SET isMixed = :isMixed WHERE id = :playlistId")
+    suspend fun updatePlaylistMixed(playlistId: Long, isMixed: Boolean)
 
     @Query("DELETE FROM playlists WHERE id = :playlistId")
     suspend fun deletePlaylist(playlistId: Long)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPlaylistTrack(track: PlaylistTrackEntity)
+
+    @Query("DELETE FROM playlist_tracks WHERE playlistId = :playlistId")
+    suspend fun clearPlaylistTracks(playlistId: Long)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPlaylistTracks(tracks: List<PlaylistTrackEntity>)
+
+    @Transaction
+    suspend fun replacePlaylistOrder(playlistId: Long, orderedTracks: List<PlaylistTrackEntity>) {
+        clearPlaylistTracks(playlistId)
+        val baseTime = System.currentTimeMillis()
+        val stamped = orderedTracks.mapIndexed { idx, entry ->
+            entry.copy(entryId = 0L, addedAt = baseTime + idx)
+        }
+        if (stamped.isNotEmpty()) {
+            insertPlaylistTracks(stamped)
+        }
+    }
 
     @Query("DELETE FROM playlist_tracks WHERE entryId = :entryId")
     suspend fun deletePlaylistTrack(entryId: Long)
@@ -228,6 +253,9 @@ interface TransitionConfigDao {
 interface TrackAnalysisDao {
     @Query("SELECT * FROM track_analysis WHERE trackId = :trackId LIMIT 1")
     fun observeAnalysis(trackId: String): Flow<TrackAnalysisEntity?>
+
+    @Query("SELECT * FROM track_analysis")
+    fun observeAllAnalyses(): Flow<List<TrackAnalysisEntity>>
 
     @Query("SELECT * FROM track_analysis WHERE trackId = :trackId LIMIT 1")
     suspend fun getAnalysis(trackId: String): TrackAnalysisEntity?

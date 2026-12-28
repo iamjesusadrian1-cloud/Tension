@@ -51,10 +51,14 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -87,7 +91,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -108,6 +114,7 @@ private val SilverPillGradient = Brush.horizontalGradient(
 
 private val OnboardingCardBg = Color(0xFF121418).copy(alpha = 0.80f)
 private val OnboardingCardBorder = Color(0xFFFFFFFF).copy(alpha = 0.16f)
+private val LegalLinkBlue = Color(0xFF60A5FA)
 
 @Composable
 fun OnboardingScreen(
@@ -121,6 +128,9 @@ fun OnboardingScreen(
     val context = LocalContext.current
     var currentStep by rememberSaveable { mutableIntStateOf(0) }
     var userName by rememberSaveable { mutableStateOf(initialUserName) }
+    var acceptedTerms by rememberSaveable { mutableStateOf(false) }
+    var acceptedPrivacy by rememberSaveable { mutableStateOf(false) }
+    var activeLegalDoc by remember { mutableStateOf<LegalDocumentRequest?>(null) }
     var audioGranted by remember(hasAudioPermission) { mutableStateOf(hasAudioPermission) }
     var notificationGranted by remember {
         mutableStateOf(NotificationHelper.hasNotificationPermission(context))
@@ -224,8 +234,28 @@ fun OnboardingScreen(
 
                     else -> NameStepContent(
                         userName = userName,
+                        acceptedTerms = acceptedTerms,
+                        acceptedPrivacy = acceptedPrivacy,
                         onUserNameChange = { userName = it },
-                        onFinish = { onComplete(userName.trim()) },
+                        onAcceptedTermsChange = { acceptedTerms = it },
+                        onAcceptedPrivacyChange = { acceptedPrivacy = it },
+                        onOpenTerms = {
+                            activeLegalDoc = LegalDocumentRequest(
+                                title = context.getString(R.string.onboarding_terms_link),
+                                url = SOUNDDECK_TERMS_URL,
+                            )
+                        },
+                        onOpenPrivacy = {
+                            activeLegalDoc = LegalDocumentRequest(
+                                title = context.getString(R.string.onboarding_privacy_link),
+                                url = SOUNDDECK_PRIVACY_URL,
+                            )
+                        },
+                        onFinish = {
+                            if (acceptedTerms && acceptedPrivacy) {
+                                onComplete(userName.trim())
+                            }
+                        },
                     )
                 }
             }
@@ -236,6 +266,13 @@ fun OnboardingScreen(
                 modifier = Modifier.padding(bottom = 26.dp, top = 8.dp),
             )
         }
+    }
+
+    activeLegalDoc?.let { request ->
+        LegalDocumentDialog(
+            request = request,
+            onDismiss = { activeLegalDoc = null },
+        )
     }
 }
 
@@ -457,10 +494,17 @@ private fun PermissionsStepContent(
 @Composable
 private fun NameStepContent(
     userName: String,
+    acceptedTerms: Boolean,
+    acceptedPrivacy: Boolean,
     onUserNameChange: (String) -> Unit,
+    onAcceptedTermsChange: (Boolean) -> Unit,
+    onAcceptedPrivacyChange: (Boolean) -> Unit,
+    onOpenTerms: () -> Unit,
+    onOpenPrivacy: () -> Unit,
     onFinish: () -> Unit,
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
+    val canContinue = acceptedTerms && acceptedPrivacy
 
     Column(
         modifier = Modifier
@@ -503,7 +547,7 @@ private fun NameStepContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(34.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
         Text(
             text = stringResource(R.string.onboarding_name_title),
@@ -530,7 +574,7 @@ private fun NameStepContent(
             modifier = Modifier.widthIn(max = 340.dp),
         )
 
-        Spacer(modifier = Modifier.height(30.dp))
+        Spacer(modifier = Modifier.height(22.dp))
 
         Column(
             modifier = Modifier
@@ -594,7 +638,7 @@ private fun NameStepContent(
                             keyboardActions = KeyboardActions(
                                 onDone = {
                                     keyboardController?.hide()
-                                    onFinish()
+                                    if (canContinue) onFinish()
                                 },
                             ),
                             modifier = Modifier
@@ -631,12 +675,44 @@ private fun NameStepContent(
                     color = Color(0xFFAEB5C2),
                 )
             }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            LegalConsentRow(
+                checked = acceptedTerms,
+                prefixText = stringResource(R.string.onboarding_accept_terms_prefix),
+                linkText = stringResource(R.string.onboarding_terms_link),
+                checkboxTag = "onboarding_terms_checkbox",
+                linkTag = "onboarding_terms_link",
+                onCheckedChange = onAcceptedTermsChange,
+                onLinkClick = onOpenTerms,
+            )
+
+            LegalConsentRow(
+                checked = acceptedPrivacy,
+                prefixText = stringResource(R.string.onboarding_accept_privacy_prefix),
+                linkText = stringResource(R.string.onboarding_privacy_link),
+                checkboxTag = "onboarding_privacy_checkbox",
+                linkTag = "onboarding_privacy_link",
+                onCheckedChange = onAcceptedPrivacyChange,
+                onLinkClick = onOpenPrivacy,
+            )
+
+            if (!canContinue) {
+                Text(
+                    text = stringResource(R.string.onboarding_legal_required_hint),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = Color(0xFF9EA5B2),
+                    modifier = Modifier.padding(start = 12.dp, top = 2.dp),
+                )
+            }
         }
 
-        Spacer(modifier = Modifier.height(42.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
         SilverNextButton(
-            text = stringResource(R.string.onboarding_next),
+            text = stringResource(R.string.onboarding_forward),
+            enabled = canContinue,
             onClick = {
                 keyboardController?.hide()
                 onFinish()
@@ -773,17 +849,73 @@ private fun PermissionCard(
 }
 
 @Composable
+private fun LegalConsentRow(
+    checked: Boolean,
+    prefixText: String,
+    linkText: String,
+    checkboxTag: String,
+    linkTag: String,
+    onCheckedChange: (Boolean) -> Unit,
+    onLinkClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = CheckboxDefaults.colors(
+                checkedColor = LegalLinkBlue,
+                uncheckedColor = Color(0xFF9EA5B2),
+                checkmarkColor = Color(0xFF090A0D),
+            ),
+            modifier = Modifier.testTag(checkboxTag),
+        )
+        Text(
+            text = prefixText,
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
+            color = Color(0xFFD0D5DD),
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clickable { onCheckedChange(!checked) }
+                .padding(end = 4.dp),
+        )
+        Text(
+            text = linkText,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 13.5.sp,
+                textDecoration = TextDecoration.Underline,
+            ),
+            fontWeight = FontWeight.SemiBold,
+            color = LegalLinkBlue,
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onLinkClick)
+                .padding(horizontal = 4.dp, vertical = 10.dp)
+                .testTag(linkTag),
+        )
+    }
+}
+
+@Composable
 private fun SilverNextButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     Box(
         modifier = modifier
             .widthIn(min = 216.dp)
             .height(54.dp)
+            .alpha(if (enabled) 1f else 0.40f)
             .shadow(
-                elevation = 16.dp,
+                elevation = if (enabled) 16.dp else 0.dp,
                 shape = CircleShape,
                 ambientColor = Color.White.copy(alpha = 0.35f),
                 spotColor = Color.White.copy(alpha = 0.35f),
@@ -791,7 +923,7 @@ private fun SilverNextButton(
             .clip(CircleShape)
             .background(SilverPillGradient)
             .border(1.dp, Color.White.copy(alpha = 0.85f), CircleShape)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 32.dp),
         contentAlignment = Alignment.Center,
     ) {

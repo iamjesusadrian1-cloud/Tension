@@ -114,6 +114,9 @@ fun HomeScreen(
     viewModel: HomeViewModel = viewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val allTrackAnalyses by viewModel.allTrackAnalyses.collectAsStateWithLifecycle()
+    val allTransitionConfigs by viewModel.allTransitionConfigs.collectAsStateWithLifecycle()
+    val isDjSorting by viewModel.isDjSorting.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
     var isSortMenuOpen by remember { mutableStateOf(false) }
@@ -509,12 +512,46 @@ fun HomeScreen(
                                         recentTracks = uiState.recentTracks,
                                         mostPlayedTracks = uiState.mostPlayedTracks,
                                         trackStatsByUri = uiState.trackStatsByUri,
+                                        allTracks = uiState.allTracks,
+                                        trackAnalysesByUri = allTrackAnalyses,
+                                        transitionConfigsByPair = allTransitionConfigs,
+                                        isDjSorting = isDjSorting,
                                         currentPlayingUri = uiState.playback.currentTrack?.contentUri,
                                         isPlaying = uiState.playback.isPlaying,
                                         hasMiniPlayer = hasMiniPlayer,
                                         onSelectPlaylist = viewModel::selectPlaylist,
-                                        onCreatePlaylist = { name -> viewModel.createPlaylist(name) },
+                                        onCreatePlaylist = { name, isMixed ->
+                                            viewModel.createPlaylist(name, isMixed = isMixed, autoOpen = true)
+                                        },
+                                        onAddTracksToPlaylist = { playlistId, tracks ->
+                                            viewModel.addTracksToPlaylist(playlistId, tracks) { count ->
+                                                coroutineScope.launch {
+                                                    val msg = if (count == 1) {
+                                                        context.getString(R.string.playlist_songs_added_one)
+                                                    } else {
+                                                        context.getString(R.string.playlist_songs_added_plural, count)
+                                                    }
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    snackbarHostState.showSnackbar(msg)
+                                                }
+                                            }
+                                        },
                                         onDeletePlaylist = viewModel::deletePlaylist,
+                                        onTogglePlaylistMixed = viewModel::togglePlaylistMixed,
+                                        onSortPlaylistAsDj = { playlistId, tracks ->
+                                            viewModel.sortPlaylistAsDj(playlistId, tracks) {
+                                                coroutineScope.launch {
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    snackbarHostState.showSnackbar(
+                                                        context.getString(R.string.playlist_sort_dj_done),
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        onEditTransition = viewModel::openEditTransition,
+                                        onPlayPlaylistTrack = { playlist, track, queue ->
+                                            viewModel.playPlaylistTrack(playlist, track, queue)
+                                        },
                                         onPlayTrack = viewModel::playTrack,
                                         onPlayShuffled = viewModel::playTracksShuffled,
                                         onTrackLongClick = onTrackLongClick,

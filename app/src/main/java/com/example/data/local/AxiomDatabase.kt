@@ -24,7 +24,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TransitionConfigEntity::class,
         TrackAnalysisEntity::class,
     ],
-    version = 19,
+    version = 20,
     exportSchema = false,
 )
 abstract class AxiomDatabase : RoomDatabase() {
@@ -327,6 +327,23 @@ abstract class AxiomDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE playlists ADD COLUMN isMixed INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE transition_configs ADD COLUMN mixOutStartMs INTEGER NOT NULL DEFAULT -1")
+                db.execSQL("ALTER TABLE transition_configs ADD COLUMN mixInStartMs INTEGER NOT NULL DEFAULT -1")
+                db.execSQL("ALTER TABLE transition_configs ADD COLUMN filterMode TEXT NOT NULL DEFAULT 'NONE'")
+                db.execSQL("ALTER TABLE transition_configs ADD COLUMN loopBeats INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE track_analysis ADD COLUMN camelotKey TEXT NOT NULL DEFAULT '8A'")
+                db.execSQL("ALTER TABLE track_analysis ADD COLUMN keyConfidence REAL NOT NULL DEFAULT 0.5")
+                db.execSQL("ALTER TABLE track_analysis ADD COLUMN bassPeaksJson TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE track_analysis ADD COLUMN midPeaksJson TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE track_analysis ADD COLUMN highPeaksJson TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE track_analysis ADD COLUMN vocalPeaksJson TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE track_analysis ADD COLUMN phraseOffsetsMsJson TEXT NOT NULL DEFAULT '[]'")
+            }
+        }
+
         fun getInstance(context: Context): AxiomDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -353,6 +370,7 @@ abstract class AxiomDatabase : RoomDatabase() {
                         MIGRATION_16_17,
                         MIGRATION_17_18,
                         MIGRATION_18_19,
+                        MIGRATION_19_20,
                     )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)

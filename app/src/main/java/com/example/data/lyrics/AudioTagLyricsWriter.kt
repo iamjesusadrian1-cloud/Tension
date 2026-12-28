@@ -85,7 +85,7 @@ object AudioTagLyricsWriter {
         }
     }
 
-    private fun commitTempFileToUri(
+    internal fun commitTempFileToUri(
         context: Context,
         uri: Uri,
         stagedFile: File,
@@ -145,7 +145,7 @@ object AudioTagLyricsWriter {
         return AudioLyricsWriteResult.EmbeddedInMp3
     }
 
-    private fun extractPermissionSender(
+    internal fun extractPermissionSender(
         context: Context,
         uri: Uri,
         securityException: SecurityException,
@@ -161,7 +161,7 @@ object AudioTagLyricsWriter {
         return null
     }
 
-    private fun isMp3Audio(probe: ByteArray, mimeType: String, uri: Uri): Boolean {
+    internal fun isMp3Audio(probe: ByteArray, mimeType: String, uri: Uri): Boolean {
         if (mimeType.equals("audio/mpeg", ignoreCase = true) ||
             mimeType.equals("audio/mp3", ignoreCase = true)
         ) {
@@ -367,7 +367,7 @@ object AudioTagLyricsWriter {
         return wrapFrame(frameId = "SYLT", payload = payload.toByteArray(), majorVersion = majorVersion)
     }
 
-    private fun wrapFrame(frameId: String, payload: ByteArray, majorVersion: Int): ByteArray {
+    internal fun wrapFrame(frameId: String, payload: ByteArray, majorVersion: Int): ByteArray {
         val frame = ByteArray(10 + payload.size)
         val idBytes = frameId.toByteArray(Charsets.US_ASCII)
         System.arraycopy(idBytes, 0, frame, 0, 4)
@@ -402,7 +402,7 @@ object AudioTagLyricsWriter {
     }
 
     @Suppress("DEPRECATION")
-    private fun queryLegacyFilePath(context: Context, uri: Uri): String? {
+    internal fun queryLegacyFilePath(context: Context, uri: Uri): String? {
         return runCatching {
             context.contentResolver.query(
                 uri,
@@ -421,7 +421,7 @@ object AudioTagLyricsWriter {
         }.getOrNull()
     }
 
-    private fun readExactBytes(input: java.io.InputStream, size: Int): ByteArray? {
+    internal fun readExactBytes(input: java.io.InputStream, size: Int): ByteArray? {
         val buffer = ByteArray(size)
         var offset = 0
         while (offset < size) {
@@ -432,7 +432,7 @@ object AudioTagLyricsWriter {
         return if (offset == size) buffer else buffer.copyOf(offset)
     }
 
-    private fun skipFully(input: java.io.InputStream, bytesToSkip: Long) {
+    internal fun skipFully(input: java.io.InputStream, bytesToSkip: Long) {
         var remaining = bytesToSkip
         while (remaining > 0L) {
             val skipped = input.skip(remaining)
@@ -445,21 +445,21 @@ object AudioTagLyricsWriter {
         }
     }
 
-    private fun syncSafeToInt(bytes: ByteArray, offset: Int): Int {
+    internal fun syncSafeToInt(bytes: ByteArray, offset: Int): Int {
         return ((bytes[offset].toInt() and 0x7F) shl 21) or
             ((bytes[offset + 1].toInt() and 0x7F) shl 14) or
             ((bytes[offset + 2].toInt() and 0x7F) shl 7) or
             (bytes[offset + 3].toInt() and 0x7F)
     }
 
-    private fun writeSyncSafeInt(target: ByteArray, offset: Int, value: Int) {
+    internal fun writeSyncSafeInt(target: ByteArray, offset: Int, value: Int) {
         target[offset] = ((value ushr 21) and 0x7F).toByte()
         target[offset + 1] = ((value ushr 14) and 0x7F).toByte()
         target[offset + 2] = ((value ushr 7) and 0x7F).toByte()
         target[offset + 3] = (value and 0x7F).toByte()
     }
 
-    private fun bigEndianToInt(bytes: ByteArray, offset: Int): Int {
+    internal fun bigEndianToInt(bytes: ByteArray, offset: Int): Int {
         return ((bytes[offset].toInt() and 0xFF) shl 24) or
             ((bytes[offset + 1].toInt() and 0xFF) shl 16) or
             ((bytes[offset + 2].toInt() and 0xFF) shl 8) or

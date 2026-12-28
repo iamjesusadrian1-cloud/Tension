@@ -40,6 +40,15 @@
     <string name="action_create">Crear</string>
     <string name="action_cancel">Cancelar</string>
     <string name="action_delete_playlist">Eliminar playlist</string>
+    <string name="action_add_songs_playlist">Añadir canciones</string>
+    <string name="playlist_add_songs_title">Añadir canciones</string>
+    <string name="playlist_add_songs_search_hint">Buscar canción o artista…</string>
+    <string name="playlist_add_songs_empty">No se encontraron canciones para añadir.</string>
+    <string name="playlist_add_songs_already_in">Añadida</string>
+    <string name="playlist_add_songs_confirm_zero">Añadir</string>
+    <string name="playlist_add_songs_confirm_count">Añadir (%1$d)</string>
+    <string name="playlist_songs_added_one">1 canción añadida a la playlist.</string>
+    <string name="playlist_songs_added_plural">%1$d canciones añadidas a la playlist.</string>
     <string name="action_reset_audio">Restablecer (1.0x / 0 st)</string>
     <string name="action_reset_accent">Usar acento de la paleta</string>
     <string name="empty_songs_title">No tienes canciones en tu dispositivo</string>
@@ -90,6 +99,43 @@
     <string name="stats_favorite_artist_label">Artista favorito</string>
     <string name="stats_top_album_label">Mejor álbum</string>
     <string name="stats_no_data">Sin reproducciones aún</string>
+    <string name="stats_user_title">Estadísticas de %1$s</string>
+    <string name="stats_minutes_heard_header">Minutos escuchados</string>
+    <string name="stats_minutes_value_big">%1$s min</string>
+    <string name="stats_songs_header">Canciones en tu app</string>
+    <string name="stats_songs_value_big">%1$s canciones</string>
+    <string name="stats_songs_value_big_one">1 canción</string>
+    <string name="stats_nickname_1_title">Eres un Oyente Casual</string>
+    <string name="stats_level_1_desc">Apenas estás calentando los motores y probando el sonido de la app.</string>
+    <string name="stats_nickname_2_title">Estás Sintonizado</string>
+    <string name="stats_level_2_desc">Ya encontraste tu ritmo y la música empieza a ser parte de tu rutina diaria.</string>
+    <string name="stats_nickname_3_title">Eres un Melómano en Ruta</string>
+    <string name="stats_level_3_desc">Tienes una lista de reproducción para cada momento y no sales sin tus audífonos.</string>
+    <string name="stats_nickname_4_title">Eres Alta Fidelidad</string>
+    <string name="stats_level_4_desc">Tu oído ya es exigente y la música se ha vuelto tu compañía principal.</string>
+    <string name="stats_nickname_5_title">Eres Frecuencia Pura</string>
+    <string name="stats_level_5_desc">Vives en modo reproducción continua y casi no conoces el silencio.</string>
+    <string name="stats_nickname_6_title">Eres una Leyenda del Sonido</string>
+    <string name="stats_level_6_desc">Tu vida tiene banda sonora oficial las 24 horas del día.</string>
+    <string name="stats_songs_nick_1_title">Primeros Pasos</string>
+    <string name="stats_songs_nick_1_desc">Apenas estás reuniendo tus primeros temas favoritos para empezar tu colección personal.</string>
+    <string name="stats_songs_nick_2_title">Cinta Virgen</string>
+    <string name="stats_songs_nick_2_desc">Ya cuentas con una selección esencial de canciones que te acompañan a donde vayas.</string>
+    <string name="stats_songs_nick_3_title">Coleccionista de Bolsillo</string>
+    <string name="stats_songs_nick_3_desc">Tu repertorio empieza a tomar forma; siempre tienes un buen tema a la mano para cualquier momento.</string>
+    <string name="stats_songs_nick_4_title">Maleta de Vinilos</string>
+    <string name="stats_songs_nick_4_desc">Tienes música de sobra para armar el ambiente o acompañar cada estado de ánimo.</string>
+    <string name="stats_songs_nick_5_title">Bóveda Sonora</string>
+    <string name="stats_songs_nick_5_desc">Tu colección es un verdadero santuario musical; podrías pasar semanas escuchando temas sin repetir.</string>
+    <string name="stats_songs_nick_6_title">Archivo Maestro</string>
+    <string name="stats_songs_nick_6_desc">Eres una enciclopedia musical ambulante con un repertorio personal verdaderamente envidiable.</string>
+    <string name="stats_favorite_artist_meta">%1$s min · %2$d reproducciones</string>
+    <string name="stats_favorite_artist_top_album">Mejor álbum del artista</string>
+    <string name="stats_top_four_section">Más escuchados</string>
+    <string name="stats_top_four_empty">Escucha algunas canciones para ver tu Top 4 aquí.</string>
+    <string name="cd_stats_back">Volver</string>
+    <string name="cd_stats_artist_photo">Foto de %1$s</string>
+    <string name="cd_stats_album_cover">Portada de %1$s</string>
     <string name="action_close">Cerrar</string>
     <string name="search_screen_title">Buscar música</string>
     <string name="search_idle_title">Encuentra tu música</string>
@@ -223,6 +269,9 @@
     <string name="msg_track_hidden">Canción movida a Archivos ocultos.</string>
     <string name="msg_track_trashed">Movida a Archivos eliminados (se conservará 15 días).</string>
     <string name="msg_track_renamed">Archivo renombrado.</string>
+    <string name="msg_track_renamed_embedded_mp3">Nombre y artista actualizados en el archivo MP3.</string>
+    <string name="msg_track_renamed_unsupported">Actualizado en la app. La edición de metadata en archivo está disponible para MP3.</string>
+    <string name="msg_track_renamed_app_only">Actualizado en la app (sin permiso para editar el archivo).</string>
 
     <!-- Settings Hub & Sub-screens -->
     <string name="settings_item_themes">Temas</string>
@@ -232,7 +281,7 @@
     <string name="settings_item_notifications">Notificaciones</string>
     <string name="settings_item_sleep_timer">Temporizador para dormir</string>
     <string name="settings_item_drive">Respaldar y cargar canciones</string>
-    <string name="settings_item_drive_sub">Otra app, archivo ZIP o Google Drive</string>
+    <string name="settings_item_drive_sub">Respaldo y carga en Google Drive</string>
     <string name="settings_files_count">%1$d archivos</string>
     <string name="settings_single_file_count">1 archivo</string>
     <string name="settings_custom_theme_name">Color personalizado</string>
@@ -269,7 +318,7 @@
     <string name="hidden_empty_subtitle">Mantén presionada cualquier canción en tu biblioteca y elige \"Ocultar archivo\".</string>
     <string name="hidden_show_action">Mostrar</string>
     <string name="hidden_show_all">Mostrar todos</string>
-    <string name="trash_banner_text">Los archivos eliminados permanecen aquí un mínimo de 15 días antes de borrarse definitivamente.</string>
+    <string name="trash_banner_text">Los archivos eliminados permanecen aquí 15 días. Pasado ese plazo (o al vaciar la papelera) se borran también del teléfono.</string>
     <string name="trash_empty_title">Papelera vacía</string>
     <string name="trash_empty_subtitle">Las canciones que borres aparecerán aquí durante 15 días por si quieres recuperarlas.</string>
     <string name="trash_days_left">Quedan %1$d días</string>
@@ -278,7 +327,11 @@
     <string name="trash_delete_forever">Eliminar</string>
     <string name="trash_empty_all">Vaciar papelera</string>
     <string name="trash_confirm_empty_title">¿Vaciar papelera?</string>
-    <string name="trash_confirm_empty_body">Se eliminarán permanentemente %1$d archivo(s) de la aplicación.</string>
+    <string name="trash_confirm_empty_body">Se eliminarán permanentemente %1$d archivo(s) de la app y del teléfono (Android pedirá confirmación si es necesario).</string>
+    <string name="msg_trash_deleted_device_one">Archivo eliminado definitivamente del teléfono.</string>
+    <string name="msg_trash_deleted_device_plural">%1$d archivos eliminados definitivamente del teléfono.</string>
+    <string name="msg_trash_deleted_denied_manual">No se eliminó del teléfono porque no se otorgó el permiso.</string>
+    <string name="msg_trash_expired_denied">Se quitó de la papelera; el archivo siguió en el teléfono por falta de permiso.</string>
 
     <!-- Notifications -->
     <string name="notif_permission_title">Permiso de notificaciones</string>
@@ -324,14 +377,14 @@
     <string name="sleep_opt_song_end_desc">Completa la pista actual cuando el temporizador llegue a cero.</string>
 
     <!-- Backup & Google Drive -->
-    <string name="backup_other_app_title">Respaldar con otra app o archivo</string>
-    <string name="backup_other_app_desc">Empaqueta tus canciones, playlists, favoritas y letras en un archivo .zip para subirlo a la app de Google Drive, MEGA, Telegram o guardarlo en tu teléfono.</string>
-    <string name="backup_action_share_other_app">Enviar a Drive u otra app</string>
+    <string name="backup_other_app_title">Respaldo en Google Drive</string>
+    <string name="backup_other_app_desc">Guarda y recupera tus canciones, playlists, favoritas y letras directamente con la app de Google Drive.</string>
+    <string name="backup_action_share_other_app">Respaldar en Google Drive</string>
     <string name="backup_action_save_zip">Guardar archivo (.zip)</string>
-    <string name="backup_action_restore_zip">Restaurar desde archivo o app</string>
-    <string name="backup_share_chooser_title">Guardar o enviar respaldo con…</string>
-    <string name="backup_share_no_app">No se encontró otra app para recibir el archivo. Usa \"Guardar archivo (.zip)\".</string>
-    <string name="backup_archive_ready">Respaldo listo (%1$d canción(es)). Elige la app para guardarlo.</string>
+    <string name="backup_action_restore_zip">Cargar respaldo desde Google Drive</string>
+    <string name="backup_share_chooser_title">Abrir respaldo con Google Drive…</string>
+    <string name="backup_share_no_app">No se encontró la app de Google Drive en tu dispositivo.</string>
+    <string name="backup_archive_ready">Respaldo listo (%1$d canción(es)). Guárdalo en Google Drive.</string>
     <string name="backup_archive_error">No se pudo generar el archivo de respaldo.</string>
     <string name="backup_file_saved">Copia guardada: %1$d canción(es) respaldada(s).</string>
     <string name="backup_file_restoring">Leyendo respaldo y restaurando canciones…</string>
@@ -340,7 +393,9 @@
     <string name="drive_connect_title">Sincronización directa (Google Drive)</string>
     <string name="drive_not_connected">Opcional · Sin cuenta vinculada</string>
     <string name="drive_connect_button">Conectar Google Drive</string>
+    <string name="drive_switch_account_button">Cambiar cuenta</string>
     <string name="drive_disconnect_button">Desconectar</string>
+    <string name="drive_any_account_hint">Compatible con cualquier cuenta de Google añadida en el dispositivo.</string>
     <string name="drive_compact_title">Modo Ultra-Compacto (Ahorro de espacio)</string>
     <string name="drive_compact_desc">Comprime canciones, omite duplicados por hash SHA-256 y empaqueta listas/letras para ocupar el mínimo espacio posible.</string>
     <string name="drive_action_backup">Respaldar en Drive directo</string>
@@ -365,7 +420,7 @@
     <string name="drive_auth_network_error">Sin conexión a internet para autenticar tu cuenta de Google.</string>
     <string name="drive_auth_internal_error">Google Play Services rechazó el acceso directo (código 8). Usa \"Enviar a Drive u otra app\" arriba para subir tu respaldo a Google Drive sin errores.</string>
     <string name="drive_auth_config_error">Esta compilación no tiene acceso OAuth directo (código 10). Usa \"Enviar a Drive u otra app\" arriba para guardar en Drive o cualquier otra app.</string>
-    <string name="drive_auth_blocked_fallback">No se pudo completar el acceso directo con Google Play Services. Usa \"Enviar a Drive u otra app\" arriba para guardar en Google Drive o cualquier app.</string>
+    <string name="drive_auth_blocked_fallback">No se pudo completar el acceso directo con esta cuenta de Google. Si es un correo distinto al administrador, verifica que la pantalla OAuth en Google Cloud esté publicada en producción o usa \"Enviar a Drive u otra app\".</string>
 
     <!-- Queue ("Fila") Overlay -->
     <string name="queue_title">Fila</string>
@@ -496,6 +551,17 @@
     <string name="onboarding_name_label">Tu nombre</string>
     <string name="onboarding_name_placeholder">Escribe tu nombre</string>
     <string name="onboarding_name_hint">Puedes cambiarlo cuando quieras en tu perfil.</string>
+    <string name="onboarding_forward">Adelante</string>
+    <string name="onboarding_accept_terms_prefix">Acepto los</string>
+    <string name="onboarding_terms_link">Términos de servicio</string>
+    <string name="onboarding_accept_privacy_prefix">Acepto la</string>
+    <string name="onboarding_privacy_link">Política de privacidad</string>
+    <string name="onboarding_legal_required_hint">Acepta ambos documentos para continuar.</string>
+    <string name="onboarding_legal_load_error">No se pudo cargar el documento. Verifica tu conexión a internet.</string>
+    <string name="onboarding_legal_retry">Reintentar</string>
+    <string name="onboarding_legal_open_browser">Abrir en el navegador</string>
+    <string name="cd_legal_open_browser">Abrir enlace en el navegador</string>
+    <string name="cd_legal_close">Cerrar documento</string>
 
     <!-- Home Header Greeting -->
     <string name="greeting_morning">Buenos días</string>
@@ -521,22 +587,42 @@
     <string name="cd_connection_online">Conectado a internet</string>
     <string name="cd_connection_offline">Sin conexión a internet</string>
 
-    <!-- AutoMix Edit Transition Modal -->
-    <string name="transition_edit_title">Edit transition</string>
-    <string name="transition_cancel">Cancel</string>
-    <string name="transition_save">Save</string>
-    <string name="transition_bpm_label">%1$d bpm</string>
-    <string name="transition_bars_label">%1$d bars</string>
+    <!-- AutoMix Edit Transition Modal & Mixed Playlists -->
+    <string name="transition_edit_title">Editar transición</string>
+    <string name="transition_cancel">Cancelar</string>
+    <string name="transition_save">Guardar</string>
+    <string name="transition_bpm_label">%1$d BPM</string>
+    <string name="transition_bars_label">%1$d barras</string>
     <string name="transition_duration_hint">%.1fs mix</string>
-    <string name="transition_param_volume">Volume</string>
-    <string name="transition_param_eq">EQ</string>
-    <string name="transition_param_effects">Effects</string>
-    <string name="transition_analyzing">Analizando formas de onda y BPM…</string>
+    <string name="transition_param_volume">Volumen</string>
+    <string name="transition_param_eq">Ecualizador</string>
+    <string name="transition_param_filter">Filtro</string>
+    <string name="transition_param_effects">Efectos</string>
+    <string name="transition_param_loops">Bucles</string>
+    <string name="transition_section_out_label">Salida: %1$s</string>
+    <string name="transition_section_in_label">Entrada: %1$s</string>
+    <string name="transition_analyzing">Analizando espectro, tono y BPM…</string>
     <string name="transition_saved_msg">Transición guardada.</string>
     <string name="transition_menu_action">Editar transición (AutoMix)</string>
     <string name="cd_transition_edit">Editar transición con la siguiente pista</string>
     <string name="cd_transition_preview_play">Reproducir vista previa de transición</string>
     <string name="cd_transition_preview_stop">Detener vista previa de transición</string>
     <string name="cd_transition_bars_selector">Seleccionar compases de transición</string>
-    <string name="transition_smart_badge">IA Offline · %1$d%%</string>
+    <string name="transition_smart_badge">IA Local · %1$d/100</string>
+    <string name="transition_online_ai_badge">IA Online · %1$d/100</string>
+    <string name="transition_online_ai_button">IA Online</string>
+    <string name="transition_online_ai_loading">Pensando mix…</string>
+    <string name="transition_online_ai_timeout">La IA online tardó demasiado. Inténtalo de nuevo.</string>
+    <string name="transition_online_ai_error">No se pudo conectar con la IA online.</string>
+    <string name="cd_transition_online_ai">Sugerir transición inteligente con IA online</string>
+    <string name="transition_live_banner">Transición en directo</string>
+    <string name="playlist_mix_toggle">Mix</string>
+    <string name="playlist_mix_badge">MIX</string>
+    <string name="playlist_create_mixed_toggle">Playlist mixeada (AutoMix DJ)</string>
+    <string name="playlist_camelot_wheel_btn">Rueda Camelot</string>
+    <string name="playlist_sort_dj_btn">Ordenar como DJ</string>
+    <string name="playlist_sort_dj_done">Playlist ordenada por armonía y BPM.</string>
+    <string name="camelot_wheel_title">Rueda Camelot</string>
+    <string name="camelot_wheel_subtitle">Toca una clave para ver sus vecinas armónicas</string>
+    <string name="camelot_compatible_label">Combinaciones armónicas</string>
 </resources>

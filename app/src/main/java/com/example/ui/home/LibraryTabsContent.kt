@@ -12,32 +12,42 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -62,8 +72,17 @@ import com.example.R
 import com.example.data.local.PlaylistSummary
 import com.example.data.local.TrackStatsEntity
 import com.example.model.AudioTrack
+import com.example.model.CamelotWheel
+import com.example.model.TrackAnalysis
+import com.example.model.TransitionConfig
+import com.example.model.TransitionPreset
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.rememberLibraryBottomPadding
+import com.example.ui.player.CamelotWheelSheet
+import kotlin.math.roundToInt
+
+private val MixEmerald = Color(0xFF1ED760)
+private val MixAlertRed = Color(0xFFEF5350)
 
 private const val SMART_PLAYLIST_FAVORITES = "smart:favorites"
 private const val SMART_PLAYLIST_RECENT = "smart:recent"
@@ -78,19 +97,31 @@ fun PlaylistsTabView(
     recentTracks: List<AudioTrack>,
     mostPlayedTracks: List<AudioTrack>,
     trackStatsByUri: Map<String, TrackStatsEntity>,
+    allTracks: List<AudioTrack> = emptyList(),
+    trackAnalysesByUri: Map<String, TrackAnalysis> = emptyMap(),
+    transitionConfigsByPair: Map<String, TransitionConfig> = emptyMap(),
+    isDjSorting: Boolean = false,
     currentPlayingUri: String?,
     isPlaying: Boolean,
     hasMiniPlayer: Boolean,
     onSelectPlaylist: (Long?) -> Unit,
-    onCreatePlaylist: (String) -> Unit,
+    onCreatePlaylist: (String, Boolean) -> Unit,
+    onAddTracksToPlaylist: (Long, List<AudioTrack>) -> Unit = { _, _ -> },
     onDeletePlaylist: (Long) -> Unit,
+    onTogglePlaylistMixed: (Long, Boolean, List<AudioTrack>) -> Unit = { _, _, _ -> },
+    onSortPlaylistAsDj: (Long, List<AudioTrack>) -> Unit = { _, _ -> },
+    onEditTransition: (AudioTrack, AudioTrack) -> Unit = { _, _ -> },
+    onPlayPlaylistTrack: (PlaylistSummary, AudioTrack, List<AudioTrack>) -> Unit = { _, t, q -> },
     onPlayTrack: (AudioTrack, List<AudioTrack>) -> Unit,
     onPlayShuffled: (List<AudioTrack>) -> Unit,
     onTrackLongClick: (AudioTrack) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showAddSongsDialog by remember { mutableStateOf(false) }
     var selectedSmartKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var camelotFocusKey by remember { mutableStateOf<String?>(null) }
+    var camelotCompareKey by remember { mutableStateOf<String?>(null) }
 
     val activeSmartDetail: Triple<String, List<AudioTrack>, Boolean>? = when (selectedSmartKey) {
         SMART_PLAYLIST_FAVORITES -> Triple(
@@ -150,7 +181,9 @@ fun PlaylistsTabView(
                 }
                 if (selectedPlaylistTracks.isNotEmpty()) {
                     IconButton(
-                        onClick = { onPlayTrack(selectedPlaylistTracks.first(), selectedPlaylistTracks) },
+                        onClick = {
+                            onPlayPlaylistTrack(selectedPlaylist, selectedPlaylistTracks.first(), selectedPlaylistTracks)
+                        },
                         modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
@@ -171,6 +204,18 @@ fun PlaylistsTabView(
                     }
                 }
                 IconButton(
+                    onClick = { showAddSongsDialog = true },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("playlist_add_songs_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                        contentDescription = stringResource(R.string.action_add_songs_playlist),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                IconButton(
                     onClick = { onDeletePlaylist(selectedPlaylist.id) },
                     modifier = Modifier.size(48.dp),
                 ) {
@@ -182,6 +227,126 @@ fun PlaylistsTabView(
                 }
             }
 
+            // Mix Controls Row: Mix toggle + Rueda Camelot + Ordenar como DJ
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    onClick = {
+                        onTogglePlaylistMixed(selectedPlaylist.id, !selectedPlaylist.isMixed, selectedPlaylistTracks)
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (selectedPlaylist.isMixed) MixEmerald else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("playlist_mix_toggle_button"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.GraphicEq,
+                            contentDescription = null,
+                            tint = if (selectedPlaylist.isMixed) Color.Black else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.playlist_mix_toggle),
+                            color = if (selectedPlaylist.isMixed) Color.Black else MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                        )
+                    }
+                }
+
+                if (selectedPlaylist.isMixed) {
+                    Surface(
+                        onClick = {
+                            val firstKey = selectedPlaylistTracks.firstOrNull()
+                                ?.let { trackAnalysesByUri[it.contentUri]?.camelotKey }
+                                ?: "8A"
+                            camelotFocusKey = firstKey
+                            camelotCompareKey = selectedPlaylistTracks.getOrNull(1)
+                                ?.let { trackAnalysesByUri[it.contentUri]?.camelotKey }
+                        },
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("playlist_camelot_wheel_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = null,
+                                tint = MixEmerald,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.playlist_camelot_wheel_btn),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+
+                    if (selectedPlaylistTracks.size >= 3) {
+                        Surface(
+                            onClick = {
+                                if (!isDjSorting) {
+                                    onSortPlaylistAsDj(selectedPlaylist.id, selectedPlaylistTracks)
+                                }
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("playlist_sort_dj_button"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                if (isDjSorting) {
+                                    CircularProgressIndicator(
+                                        color = MixEmerald,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = MixEmerald,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(R.string.playlist_sort_dj_btn),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (selectedPlaylistTracks.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -189,12 +354,31 @@ fun PlaylistsTabView(
                         .padding(24.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = stringResource(R.string.empty_playlist_tracks),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.empty_playlist_tracks),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                        Button(
+                            onClick = { showAddSongsDialog = true },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("playlist_empty_add_songs_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text(stringResource(R.string.action_add_songs_playlist))
+                        }
+                    }
                 }
             } else {
                 LazyColumn(
@@ -202,23 +386,141 @@ fun PlaylistsTabView(
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
-                        top = 4.dp,
+                        top = 6.dp,
                         bottom = rememberLibraryBottomPadding(hasMiniPlayer),
                     ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(selectedPlaylistTracks, key = { it.id }) { track ->
+                    itemsIndexed(selectedPlaylistTracks, key = { _, t -> t.id }) { idx, track ->
                         val isCurrent = track.contentUri == currentPlayingUri
-                        SongListItem(
-                            track = track,
-                            isCurrent = isCurrent,
-                            isPlaying = isCurrent && isPlaying,
-                            onClick = { onPlayTrack(track, selectedPlaylistTracks) },
-                            onLongClick = { onTrackLongClick(track) },
-                        )
+                        val analysisA = trackAnalysesByUri[track.contentUri]
+
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            SongListItem(
+                                track = track,
+                                isCurrent = isCurrent,
+                                isPlaying = isCurrent && isPlaying,
+                                onClick = {
+                                    onPlayPlaylistTrack(selectedPlaylist, track, selectedPlaylistTracks)
+                                },
+                                onLongClick = { onTrackLongClick(track) },
+                            )
+
+                            if (selectedPlaylist.isMixed) {
+                                // BPM + colored Camelot key badge + transition pill to next track
+                                val nextTrack = selectedPlaylistTracks.getOrNull(idx + 1)
+                                val analysisB = nextTrack?.let { trackAnalysesByUri[it.contentUri] }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 58.dp, end = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (analysisA != null) {
+                                        val entryA = CamelotWheel.getEntry(analysisA.camelotKey)
+                                        Surface(
+                                            onClick = {
+                                                camelotFocusKey = entryA.code
+                                                camelotCompareKey = analysisB?.camelotKey
+                                            },
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = entryA.color.copy(alpha = 0.22f),
+                                            border = BorderStroke(1.dp, entryA.color.copy(alpha = 0.6f)),
+                                            modifier = Modifier.heightIn(min = 32.dp),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = "${analysisA.bpm.roundToInt()} BPM · ${entryA.code}",
+                                                    color = entryA.color,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (nextTrack != null && analysisA != null && analysisB != null) {
+                                        val harm = CamelotWheel.evaluateCompatibility(analysisA.camelotKey, analysisB.camelotKey)
+                                        val bpmOk = CamelotWheel.isBpmCompatible(analysisA.bpm, analysisB.bpm)
+                                        val dotColor = if (harm.isCompatible && bpmOk) MixEmerald else MixAlertRed
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape),
+                                        ) {
+                                            Surface(color = dotColor, modifier = Modifier.fillMaxSize()) {}
+                                        }
+                                        Text(
+                                            text = if (harm.isCompatible && bpmOk) "Compatible" else "Ajustar",
+                                            color = dotColor,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.weight(1f))
+
+                                    if (nextTrack != null) {
+                                        val saved = transitionConfigsByPair["${track.contentUri}|${nextTrack.contentUri}"]
+                                        val pillLabel = (saved?.preset ?: TransitionPreset.AUTO).label
+                                        Surface(
+                                            onClick = { onEditTransition(track, nextTrack) },
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = if (saved != null) MixEmerald.copy(alpha = 0.20f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (saved != null) MixEmerald.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                            ),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("playlist_transition_pill_$idx"),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                Text(
+                                                    text = pillLabel,
+                                                    color = if (saved != null) MixEmerald else MaterialTheme.colorScheme.onSurface,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.Rounded.ChevronRight,
+                                                    contentDescription = stringResource(R.string.cd_transition_edit),
+                                                    tint = if (saved != null) MixEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(15.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
+        }
+        if (showAddSongsDialog) {
+            val existingUris = remember(selectedPlaylistTracks) {
+                selectedPlaylistTracks.map { it.contentUri }.toSet()
+            }
+            AddSongsToPlaylistDialog(
+                playlistName = selectedPlaylist.name,
+                allTracks = allTracks,
+                existingTrackUris = existingUris,
+                onDismiss = { showAddSongsDialog = false },
+                onConfirmAdd = { chosenTracks ->
+                    onAddTracksToPlaylist(selectedPlaylist.id, chosenTracks)
+                    showAddSongsDialog = false
+                },
+            )
         }
     } else if (activeSmartDetail != null) {
         val (smartTitle, smartTracks, showPlayCounts) = activeSmartDetail
@@ -449,14 +751,34 @@ fun PlaylistsTabView(
                             }
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = playlist.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = playlist.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (playlist.isMixed) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = MixEmerald.copy(alpha = 0.2f),
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.playlist_mix_badge),
+                                            color = MixEmerald,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                            }
                             Text(
                                 text = stringResource(R.string.tracks_count_label, playlist.trackCount),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -471,25 +793,49 @@ fun PlaylistsTabView(
 
     if (showCreateDialog) {
         var name by remember { mutableStateOf("") }
+        var isMixedNew by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showCreateDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = { Text(stringResource(R.string.dialog_new_playlist_title)) },
             text = {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    singleLine = true,
-                    placeholder = { Text(stringResource(R.string.dialog_playlist_name_hint)) },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        singleLine = true,
+                        placeholder = { Text(stringResource(R.string.dialog_playlist_name_hint)) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable { isMixedNew = !isMixedNew },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.playlist_create_mixed_toggle),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = isMixedNew,
+                            onCheckedChange = { isMixedNew = it },
+                            modifier = Modifier.testTag("create_mixed_playlist_switch"),
+                        )
+                    }
+                }
             },
             confirmButton = {
                 Button(
                     onClick = {
                         if (name.isNotBlank()) {
-                            onCreatePlaylist(name)
+                            onCreatePlaylist(name, isMixedNew)
                             showCreateDialog = false
                         }
                     },
@@ -502,6 +848,17 @@ fun PlaylistsTabView(
                 TextButton(onClick = { showCreateDialog = false }) {
                     Text(stringResource(R.string.action_cancel))
                 }
+            },
+        )
+    }
+
+    if (camelotFocusKey != null) {
+        CamelotWheelSheet(
+            initialKey = camelotFocusKey,
+            compareKey = camelotCompareKey,
+            onDismiss = {
+                camelotFocusKey = null
+                camelotCompareKey = null
             },
         )
     }

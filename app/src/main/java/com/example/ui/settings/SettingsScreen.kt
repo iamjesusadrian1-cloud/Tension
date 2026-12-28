@@ -294,35 +294,8 @@ fun SettingsScreen(
                         SettingsSubPage.DRIVE_BACKUP -> {
                             DriveBackupSubScreen(
                                 state = driveBackup,
-                                onCompressionChange = onDriveCompressionChange,
-                                onAuthorized = onDriveAuthorized,
-                                onDisconnect = onDriveDisconnect,
-                                onStartBackup = { token ->
-                                    onDriveBackupNow(token) { msg ->
-                                        scope.launch {
-                                            snackbarHostState.currentSnackbarData?.dismiss()
-                                            snackbarHostState.showSnackbar(msg)
-                                        }
-                                    }
-                                },
-                                onStartRestore = { token ->
-                                    onDriveRestoreNow(token) { msg ->
-                                        scope.launch {
-                                            snackbarHostState.currentSnackbarData?.dismiss()
-                                            snackbarHostState.showSnackbar(msg)
-                                        }
-                                    }
-                                },
-                                onShareBackupWithOtherApp = onShareBackupWithOtherApp,
-                                onExportBackupToUri = { uri ->
-                                    onExportBackupToUri(uri) { msg ->
-                                        scope.launch {
-                                            snackbarHostState.currentSnackbarData?.dismiss()
-                                            snackbarHostState.showSnackbar(msg)
-                                        }
-                                    }
-                                },
-                                onRestoreBackupFromUri = { uri ->
+                                onBackupToGoogleDrive = onShareBackupWithOtherApp,
+                                onRestoreFromGoogleDrive = { uri ->
                                     onRestoreBackupFromUri(uri) { msg ->
                                         scope.launch {
                                             snackbarHostState.currentSnackbarData?.dismiss()
@@ -454,7 +427,7 @@ private fun SettingsHubList(
                 SettingsHubRow(
                     icon = Icons.Rounded.CloudUpload,
                     title = stringResource(R.string.settings_item_drive),
-                    subtitle = driveBackup.connectedEmail ?: stringResource(R.string.settings_item_drive_sub),
+                    subtitle = stringResource(R.string.settings_item_drive_sub),
                     testTag = "settings_btn_drive",
                     onClick = { onOpenPage(SettingsSubPage.DRIVE_BACKUP) },
                 )

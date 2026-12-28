@@ -12,6 +12,7 @@ data class PlaylistEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val createdAt: Long = System.currentTimeMillis(),
+    val isMixed: Boolean = false,
 )
 
 @Entity(
@@ -213,9 +214,13 @@ data class TransitionConfigEntity(
     val trackBId: String,
     val bars: Int = 4,
     val offsetMs: Long = 0L,
+    val mixOutStartMs: Long = -1L,
+    val mixInStartMs: Long = -1L,
     val volumeMode: String = "FADE_IN_OUT",
     val eqMode: String = "END_BASS_SWAP",
+    val filterMode: String = "NONE",
     val effectMode: String = "NONE",
+    val loopBeats: Int = 0,
     val preset: String = "AUTO",
     val updatedAtMs: Long = System.currentTimeMillis(),
 )
@@ -224,7 +229,14 @@ data class TransitionConfigEntity(
 data class TrackAnalysisEntity(
     @PrimaryKey val trackId: String,
     val bpm: Float = 120f,
+    val camelotKey: String = "8A",
+    val keyConfidence: Float = 0.5f,
     val waveformPeaksJson: String = "[]",
+    val bassPeaksJson: String = "[]",
+    val midPeaksJson: String = "[]",
+    val highPeaksJson: String = "[]",
+    val vocalPeaksJson: String = "[]",
+    val phraseOffsetsMsJson: String = "[]",
     val cueInMs: Long = 0L,
     val cueOutMs: Long = 0L,
     val analyzedAtMs: Long = System.currentTimeMillis(),

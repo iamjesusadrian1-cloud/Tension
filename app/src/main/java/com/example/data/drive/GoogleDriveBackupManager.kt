@@ -958,6 +958,10 @@ class GoogleDriveBackupManager(
                 "Google Drive limitó temporalmente las solicitudes ($code). Intenta en unos segundos."
             code == 401 ->
                 "Tu sesión de Google Drive expiró (401). Vuelve a conectar tu cuenta."
+            reason.equals("access_denied", ignoreCase = true) ||
+                apiMessage.contains("org_internal", ignoreCase = true) ||
+                apiMessage.contains("testing", ignoreCase = true) ->
+                "Esta cuenta no tiene acceso porque la app está en modo prueba en Google Cloud ($code). Publícala en producción o usa \"Enviar a Drive u otra app\"."
             code == 403 ->
                 if (reason.isNotBlank()) {
                     "Permisos insuficientes en Google Drive (403: $reason). Reconecta tu cuenta y acepta el acceso."

@@ -436,6 +436,7 @@ class PlaybackController(
         }
         exoPlayer.volume = targetBaseVolume()
         exoPlayer.play()
+        onPlaybackSessionRequested()
         syncFromPlayer()
     }
 

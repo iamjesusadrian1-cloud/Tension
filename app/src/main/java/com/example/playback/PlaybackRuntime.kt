@@ -134,6 +134,10 @@ object PlaybackRuntime {
 
     fun ensurePlaybackServiceConnected(context: Context) {
         val appContext = context.applicationContext
+        val hasLoadedOrPlaying = _playbackState.value.currentTrack != null || _playbackState.value.isPlaying
+        if (hasLoadedOrPlaying && (!AxiomPlaybackService.isServiceActive() || _playbackState.value.isPlaying)) {
+            AxiomPlaybackService.ensureStartedForeground(appContext)
+        }
         if (connectedMediaController?.isConnected == true) {
             if (AxiomPlaybackService.isServiceActive()) {
                 if (_playbackState.value.currentTrack != null && latestNotificationSettings.notifyPlaybackStatus) {

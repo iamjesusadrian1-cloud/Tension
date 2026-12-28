@@ -22,7 +22,10 @@ data class LibraryStats(
     val totalSongs: Int = 0,
     val totalMinutesPlayed: Long = 0L,
     val favoriteArtist: String? = null,
+    val favoriteArtistMinutes: Long = 0L,
+    val favoriteArtistPlays: Int = 0,
     val topAlbum: String? = null,
+    val topAlbumArtUri: String? = null,
 )
 
 fun formatDuration(durationMs: Long): String {

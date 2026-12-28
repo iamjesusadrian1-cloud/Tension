@@ -44,9 +44,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.lyrics.AudioLyricsWriteResult
+import com.example.data.lyrics.AudioMetadataWriteResult
 import com.example.model.AudioTrack
 import com.example.platform.NotificationHelper
 import com.example.platform.TrackSystemActions
+import com.example.platform.configureAppCheck
 import com.example.playback.PlaybackRuntime
 import com.example.playback.QueueShuffleResult
 import com.example.ui.components.AxiomBottomNavBar
@@ -62,6 +64,7 @@ import com.example.ui.home.HomeScreen
 import com.example.ui.home.HomeViewModel
 import com.example.ui.home.ProfileMenuOverlay
 import com.example.ui.home.SearchScreen
+import com.example.ui.home.StatsScreen
 import com.example.ui.home.SelectPlaylistDialog
 import com.example.ui.player.AudioControlsBottomSheet
 import com.example.ui.player.EditTransitionModal
@@ -83,6 +86,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -130,6 +134,10 @@ class MainActivity : ComponentActivity() {
             var renameDialogTrack by remember { mutableStateOf<AudioTrack?>(null) }
             var infoDialogTrack by remember { mutableStateOf<AudioTrack?>(null) }
             var pendingLyricsSave by remember { mutableStateOf<PendingLyricsSave?>(null) }
+            var pendingMetadataRename by remember { mutableStateOf<PendingMetadataRename?>(null) }
+            var activeDeviceDeleteRequest by remember {
+                mutableStateOf<com.example.ui.home.PendingDeviceDeleteRequest?>(null)
+            }
             var isProfileMenuOpen by remember { mutableStateOf(false) }
             var showEditProfileDialog by remember { mutableStateOf(false) }
 
@@ -235,11 +243,97 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val metadataWritePermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartIntentSenderForResult(),
+            ) { activityResult ->
+                val pending = pendingMetadataRename
+                pendingMetadataRename = null
+                if (activityResult.resultCode == Activity.RESULT_OK && pending != null) {
+                    homeViewModel.renameTrack(
+                        track = pending.track,
+                        newTitle = pending.newTitle,
+                        newArtist = pending.newArtist,
+                    ) { retryResult ->
+                        coroutineScope.launch {
+                            val msg = when (retryResult) {
+                                AudioMetadataWriteResult.EmbeddedInMp3 ->
+                                    context.getString(R.string.msg_track_renamed_embedded_mp3)
+                                AudioMetadataWriteResult.UnsupportedFormat ->
+                                    context.getString(R.string.msg_track_renamed_unsupported)
+                                AudioMetadataWriteResult.SavedAppOnly,
+                                is AudioMetadataWriteResult.NeedsWritePermission ->
+                                    context.getString(R.string.msg_track_renamed_app_only)
+                                is AudioMetadataWriteResult.Error -> retryResult.message
+                            }
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(msg)
+                        }
+                    }
+                } else if (pending != null) {
+                    coroutineScope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar(
+                            context.getString(R.string.msg_track_renamed_app_only),
+                        )
+                    }
+                }
+            }
+
+            val pendingDeviceDelete by homeViewModel.pendingDeviceDeleteRequest.collectAsStateWithLifecycle()
+            val deviceDeletePermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartIntentSenderForResult(),
+            ) { activityResult ->
+                val request = activeDeviceDeleteRequest
+                activeDeviceDeleteRequest = null
+                if (request != null) {
+                    val granted = activityResult.resultCode == Activity.RESULT_OK
+                    homeViewModel.onDeviceDeleteResult(granted, request) { deletedCount ->
+                        coroutineScope.launch {
+                            val msg = when {
+                                granted && deletedCount == 1 ->
+                                    context.getString(R.string.msg_trash_deleted_device_one)
+                                granted && deletedCount > 1 ->
+                                    context.getString(R.string.msg_trash_deleted_device_plural, deletedCount)
+                                !granted && request.isAutoExpired ->
+                                    context.getString(R.string.msg_trash_expired_denied)
+                                !granted ->
+                                    context.getString(R.string.msg_trash_deleted_denied_manual)
+                                else -> null
+                            }
+                            if (msg != null) {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar(msg)
+                            }
+                        }
+                    }
+                }
+            }
+
+            LaunchedEffect(pendingDeviceDelete) {
+                if (pendingDeviceDelete != null && activeDeviceDeleteRequest == null) {
+                    val request = homeViewModel.consumePendingDeviceDeleteRequest() ?: return@LaunchedEffect
+                    activeDeviceDeleteRequest = request
+                    runCatching {
+                        deviceDeletePermissionLauncher.launch(
+                            IntentSenderRequest.Builder(request.intentSender).build(),
+                        )
+                    }.onFailure {
+                        activeDeviceDeleteRequest = null
+                    }
+                }
+            }
+
             val underlyingDestination = when (uiState.currentDestination) {
                 AxiomDestination.PLAYER,
                 AxiomDestination.EQUALIZER,
                 AxiomDestination.SETTINGS,
-                AxiomDestination.DEVELOPER_MENU -> uiState.playerReturnDestination
+                AxiomDestination.STATS,
+                AxiomDestination.DEVELOPER_MENU ->
+                    if (uiState.playerReturnDestination == AxiomDestination.STATS) {
+                        AxiomDestination.HOME
+                    } else {
+                        uiState.playerReturnDestination
+                    }
                 else -> uiState.currentDestination
             }
 
@@ -423,7 +517,8 @@ class MainActivity : ComponentActivity() {
                     val showBottomNavBar = uiState.currentDestination == AxiomDestination.HOME ||
                         uiState.currentDestination == AxiomDestination.ARTIST_DETAIL
                     val showMiniPlayerBar = uiState.currentDestination != AxiomDestination.SETTINGS &&
-                        uiState.currentDestination != AxiomDestination.EQUALIZER
+                        uiState.currentDestination != AxiomDestination.EQUALIZER &&
+                        uiState.currentDestination != AxiomDestination.STATS
 
                     AnimatedVisibility(
                         visible = showBottomNavBar,
@@ -437,6 +532,8 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    val liveTransitionState by homeViewModel.liveTransitionState.collectAsStateWithLifecycle()
+
                     InteractivePlayerHost(
                         isPlayerExpanded = isPlayerOrEq,
                         showMiniPlayer = showMiniPlayerBar,
@@ -447,6 +544,7 @@ class MainActivity : ComponentActivity() {
                         powerSavingModeEnabled = uiState.powerSavingModeEnabled,
                         currentTrackLyrics = uiState.currentTrackLyrics,
                         lyricsSyncStyle = uiState.lyricsSyncStyle,
+                        liveTransitionState = liveTransitionState,
                         knownLyricsUris = uiState.knownLyricsUris,
                         snackbarHostState = snackbarHostState,
                         onExpandPlayer = {
@@ -664,6 +762,25 @@ class MainActivity : ComponentActivity() {
                     }
 
                     AnimatedVisibility(
+                        visible = uiState.currentDestination == AxiomDestination.STATS,
+                        enter = slideInHorizontally { it / 3 } + fadeIn(tween(220)),
+                        exit = slideOutHorizontally { it / 3 } + fadeOut(tween(180)),
+                    ) {
+                        StatsScreen(
+                            userDisplayName = uiState.userDisplayName,
+                            userAvatarPath = uiState.userAvatarPath,
+                            stats = uiState.libraryStats,
+                            artists = uiState.artists,
+                            mostPlayedTracks = uiState.mostPlayedTracks,
+                            trackStatsByUri = uiState.trackStatsByUri,
+                            onPlayTrack = { track, queue ->
+                                homeViewModel.playTrack(track, queue)
+                            },
+                            onBack = { homeViewModel.navigateTo(AxiomDestination.HOME) },
+                        )
+                    }
+
+                    AnimatedVisibility(
                         visible = uiState.currentDestination == AxiomDestination.DEVELOPER_MENU,
                         enter = fadeIn(tween(200)),
                         exit = fadeOut(tween(180)),
@@ -799,6 +916,7 @@ class MainActivity : ComponentActivity() {
                         EditTransitionModal(
                             session = transitionSession,
                             onPauseMainPlayback = homeViewModel::pauseMainPlaybackForPreview,
+                            onRequestOnlineAi = homeViewModel::requestOnlineAiTransition,
                             onSave = { updatedConfig ->
                                 homeViewModel.saveTransitionConfig(updatedConfig) {
                                     coroutineScope.launch {
@@ -1023,13 +1141,41 @@ class MainActivity : ComponentActivity() {
                             track = track,
                             onDismiss = { renameDialogTrack = null },
                             onConfirm = { newTitle, newArtist ->
-                                homeViewModel.renameTrack(track, newTitle, newArtist)
                                 renameDialogTrack = null
-                                coroutineScope.launch {
-                                    snackbarHostState.currentSnackbarData?.dismiss()
-                                    snackbarHostState.showSnackbar(
-                                        context.getString(R.string.msg_track_renamed),
-                                    )
+                                homeViewModel.renameTrack(
+                                    track = track,
+                                    newTitle = newTitle,
+                                    newArtist = newArtist,
+                                ) { result ->
+                                    when (result) {
+                                        is AudioMetadataWriteResult.NeedsWritePermission -> {
+                                            pendingMetadataRename = PendingMetadataRename(
+                                                track = track,
+                                                newTitle = newTitle,
+                                                newArtist = newArtist,
+                                            )
+                                            metadataWritePermissionLauncher.launch(
+                                                IntentSenderRequest.Builder(result.intentSender).build(),
+                                            )
+                                        }
+                                        else -> {
+                                            coroutineScope.launch {
+                                                val msg = when (result) {
+                                                    AudioMetadataWriteResult.EmbeddedInMp3 ->
+                                                        context.getString(R.string.msg_track_renamed_embedded_mp3)
+                                                    AudioMetadataWriteResult.UnsupportedFormat ->
+                                                        context.getString(R.string.msg_track_renamed_unsupported)
+                                                    AudioMetadataWriteResult.SavedAppOnly ->
+                                                        context.getString(R.string.msg_track_renamed_app_only)
+                                                    is AudioMetadataWriteResult.Error -> result.message
+                                                    is AudioMetadataWriteResult.NeedsWritePermission ->
+                                                        context.getString(R.string.msg_track_renamed_app_only)
+                                                }
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                snackbarHostState.showSnackbar(msg)
+                                            }
+                                        }
+                                    }
                                 }
                             },
                         )
@@ -1054,7 +1200,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onOpenStats = {
                             isProfileMenuOpen = false
-                            homeViewModel.selectNavSection(HomeNavSection.STATS)
+                            homeViewModel.navigateTo(AxiomDestination.STATS)
                         },
                         onOpenEditProfile = {
                             isProfileMenuOpen = false
@@ -1167,4 +1313,10 @@ private data class PendingLyricsSave(
     val rawLyrics: String,
     val plainLyrics: String,
     val syncedLines: List<Pair<Long, String>>,
+)
+
+private data class PendingMetadataRename(
+    val track: AudioTrack,
+    val newTitle: String,
+    val newArtist: String?,
 )

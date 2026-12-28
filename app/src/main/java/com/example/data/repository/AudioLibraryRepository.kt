@@ -331,9 +331,15 @@ class AudioLibraryRepository(private val context: Context) {
         trackOverrideDao.unhideAll()
     }
 
-    suspend fun renameTrack(track: AudioTrack, newTitle: String, newArtist: String?) = withContext(Dispatchers.IO) {
+    suspend fun renameTrack(
+        track: AudioTrack,
+        newTitle: String,
+        newArtist: String?,
+    ): com.example.data.lyrics.AudioMetadataWriteResult = withContext(Dispatchers.IO) {
         val cleanTitle = newTitle.trim()
-        if (cleanTitle.isEmpty()) return@withContext
+        if (cleanTitle.isEmpty()) {
+            return@withContext com.example.data.lyrics.AudioMetadataWriteResult.SavedAppOnly
+        }
         val cleanArtist = newArtist?.trim()?.takeIf { it.isNotEmpty() }
         val existing = trackOverrideDao.getOverride(track.contentUri)
         trackOverrideDao.upsertOverride(
@@ -341,6 +347,12 @@ class AudioLibraryRepository(private val context: Context) {
                 customTitle = cleanTitle,
                 customArtist = cleanArtist ?: existing?.customArtist,
             ),
+        )
+        com.example.data.lyrics.AudioTagMetadataWriter.writeTitleAndArtist(
+            context = context,
+            track = track,
+            newTitle = cleanTitle,
+            newArtist = cleanArtist,
         )
     }
 
@@ -365,34 +377,100 @@ class AudioLibraryRepository(private val context: Context) {
         )
     }
 
-    suspend fun permanentlyDeleteFromTrash(contentUri: String) = withContext(Dispatchers.IO) {
-        val existing = trackOverrideDao.getOverride(contentUri)
-        if (existing != null) {
-            trackOverrideDao.upsertOverride(
-                existing.copy(
-                    isHidden = false,
-                    deletedAtMs = null,
-                    permanentlyDeleted = true,
-                ),
-            )
+    suspend fun permanentlyDeleteFromTrash(contentUri: String): TrashDeleteOutcome = withContext(Dispatchers.IO) {
+        val deviceResult = com.example.platform.DeviceFileDeleter.deleteAudioUris(
+            context = context,
+            rawUris = listOf(contentUri),
+        )
+        when (deviceResult) {
+            is com.example.platform.DeviceDeleteResult.Completed -> {
+                finalizePurgedTrashUris(listOf(contentUri))
+                TrashDeleteOutcome.Completed(deletedCount = 1)
+            }
+            is com.example.platform.DeviceDeleteResult.NeedsUserConfirmation -> {
+                TrashDeleteOutcome.NeedsPermission(
+                    result = deviceResult,
+                    allTargetUris = listOf(contentUri),
+                    isAutoExpired = false,
+                )
+            }
         }
-        cleanupDeletedFileArtifacts(contentUri)
     }
 
-    suspend fun emptyTrash() = withContext(Dispatchers.IO) {
+    suspend fun emptyTrash(): TrashDeleteOutcome = withContext(Dispatchers.IO) {
         val trashed = trackOverrideDao.getAllTrash()
-        trackOverrideDao.markAllTrashPurged()
-        trashed.forEach { cleanupDeletedFileArtifacts(it.contentUri) }
+        val uris = trashed.map { it.contentUri }
+        if (uris.isEmpty()) return@withContext TrashDeleteOutcome.Completed(0)
+
+        val deviceResult = com.example.platform.DeviceFileDeleter.deleteAudioUris(
+            context = context,
+            rawUris = uris,
+        )
+        when (deviceResult) {
+            is com.example.platform.DeviceDeleteResult.Completed -> {
+                finalizePurgedTrashUris(uris)
+                TrashDeleteOutcome.Completed(deletedCount = uris.size)
+            }
+            is com.example.platform.DeviceDeleteResult.NeedsUserConfirmation -> {
+                TrashDeleteOutcome.NeedsPermission(
+                    result = deviceResult,
+                    allTargetUris = uris,
+                    isAutoExpired = false,
+                )
+            }
+        }
     }
 
-    suspend fun purgeExpiredTrash(): Int = withContext(Dispatchers.IO) {
+    suspend fun purgeExpiredTrash(): TrashDeleteOutcome = withContext(Dispatchers.IO) {
         val cutoff = System.currentTimeMillis() - TRASH_RETENTION_MS
         val expired = trackOverrideDao.getExpiredTrash(cutoff)
-        if (expired.isNotEmpty()) {
-            trackOverrideDao.markExpiredTrashPurged(cutoff)
-            expired.forEach { cleanupDeletedFileArtifacts(it.contentUri) }
+        val uris = expired.map { it.contentUri }
+        if (uris.isEmpty()) return@withContext TrashDeleteOutcome.Completed(0)
+
+        val deviceResult = com.example.platform.DeviceFileDeleter.deleteAudioUris(
+            context = context,
+            rawUris = uris,
+        )
+        when (deviceResult) {
+            is com.example.platform.DeviceDeleteResult.Completed -> {
+                finalizePurgedTrashUris(uris)
+                TrashDeleteOutcome.Completed(deletedCount = uris.size)
+            }
+            is com.example.platform.DeviceDeleteResult.NeedsUserConfirmation -> {
+                TrashDeleteOutcome.NeedsPermission(
+                    result = deviceResult,
+                    allTargetUris = uris,
+                    isAutoExpired = true,
+                )
+            }
         }
-        expired.size
+    }
+
+    suspend fun finalizePurgedTrashUris(
+        uris: List<String>,
+        retryDeviceDelete: Boolean = false,
+    ): Int = withContext(Dispatchers.IO) {
+        if (retryDeviceDelete) {
+            com.example.platform.DeviceFileDeleter.deleteAudioUris(
+                context = context,
+                rawUris = uris,
+                retryAfterPermission = true,
+            )
+        }
+        uris.forEach { contentUri ->
+            val existing = trackOverrideDao.getOverride(contentUri)
+            if (existing != null) {
+                trackOverrideDao.upsertOverride(
+                    existing.copy(
+                        isHidden = false,
+                        deletedAtMs = null,
+                        permanentlyDeleted = true,
+                    ),
+                )
+            }
+            cleanupDeletedFileArtifacts(contentUri)
+        }
+        uris.size
     }
 
     private suspend fun cleanupDeletedFileArtifacts(contentUri: String) {
@@ -444,10 +522,23 @@ class AudioLibraryRepository(private val context: Context) {
         )
     }
 
-    suspend fun createPlaylist(name: String): Long {
+    suspend fun createPlaylist(name: String, isMixed: Boolean = false): Long {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return -1L
-        return playlistDao.insertPlaylist(PlaylistEntity(name = trimmed))
+        return playlistDao.insertPlaylist(PlaylistEntity(name = trimmed, isMixed = isMixed))
+    }
+
+    suspend fun setPlaylistMixed(playlistId: Long, isMixed: Boolean) {
+        playlistDao.updatePlaylistMixed(playlistId, isMixed)
+    }
+
+    suspend fun reorderPlaylistTracks(playlistId: Long, orderedUris: List<String>) {
+        val currentEntries = playlistDao.getTracksForPlaylist(playlistId)
+        val byUri = currentEntries.associateBy { it.trackUri }
+        val reordered = orderedUris.mapNotNull { byUri[it] }
+        if (reordered.size == currentEntries.size) {
+            playlistDao.replacePlaylistOrder(playlistId, reordered)
+        }
     }
 
     suspend fun addTrackToPlaylist(playlistId: Long, track: AudioTrack) {
@@ -1184,11 +1275,19 @@ class AudioLibraryRepository(private val context: Context) {
         transitionConfigDao.deleteConfig(trackAId, trackBId)
     }
 
+    fun observeAllTrackAnalyses(): Flow<Map<String, TrackAnalysis>> {
+        return trackAnalysisDao.observeAllAnalyses().map { list ->
+            list.associate { entity ->
+                entity.trackId to TrackAnalysis.fromEntity(entity)
+            }
+        }
+    }
+
     suspend fun getOrAnalyzeTrack(track: AudioTrack): TrackAnalysis = withContext(Dispatchers.IO) {
         val cached: TrackAnalysisEntity? = trackAnalysisDao.getAnalysis(track.contentUri)
         if (cached != null) {
             val parsed = TrackAnalysis.fromEntity(cached)
-            if (parsed.waveformPeaks.isNotEmpty() && parsed.bpm >= 60f) {
+            if (parsed.waveformPeaks.isNotEmpty() && parsed.bpm >= 60f && parsed.hasRichSpectralData) {
                 return@withContext parsed
             }
         }
@@ -1197,4 +1296,14 @@ class AudioLibraryRepository(private val context: Context) {
         analyzed
     }
 }
+
+sealed interface TrashDeleteOutcome {
+    data class Completed(val deletedCount: Int) : TrashDeleteOutcome
+    data class NeedsPermission(
+        val result: com.example.platform.DeviceDeleteResult.NeedsUserConfirmation,
+        val allTargetUris: List<String>,
+        val isAutoExpired: Boolean,
+    ) : TrashDeleteOutcome
+}
+
 
