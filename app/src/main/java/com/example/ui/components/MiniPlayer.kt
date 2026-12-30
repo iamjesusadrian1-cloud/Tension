@@ -4,9 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -53,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -67,14 +66,31 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.platform.LocalLowRamDevice
 import com.example.R
 import com.example.model.AudioTrack
 import com.example.playback.PlaybackUiState
 
 private val MiniPlayerCardColor = Color(0xFF151519)
 private val MiniPlayerCornerShape = RoundedCornerShape(24.dp)
+private val MiniPlayerHorizontalFadeBrush = Brush.horizontalGradient(
+    colorStops = arrayOf(
+        0.0f to MiniPlayerCardColor.copy(alpha = 0.12f),
+        0.36f to MiniPlayerCardColor.copy(alpha = 0.28f),
+        0.70f to MiniPlayerCardColor.copy(alpha = 0.86f),
+        1.0f to MiniPlayerCardColor,
+    ),
+)
+private val MiniPlayerVerticalFadeBrush = Brush.verticalGradient(
+    colorStops = arrayOf(
+        0.0f to Color.Black.copy(alpha = 0.22f),
+        0.3f to Color.Transparent,
+        0.7f to Color.Transparent,
+        1.0f to Color.Black.copy(alpha = 0.30f),
+    ),
+)
 
 @Composable
 fun rememberLibraryBottomPadding(hasMiniPlayer: Boolean): Dp {
@@ -90,9 +106,11 @@ fun TrackArtwork(
     cornerRadius: Int = 12,
     imageBytes: ByteArray? = null,
     imageCacheKey: String? = null,
+    decodeSizePx: Int = 168,
 ) {
     val shape = RoundedCornerShape(cornerRadius.dp)
     val context = LocalContext.current
+    val isLowRam = LocalLowRamDevice.current
     Surface(
         modifier = modifier.clip(shape),
         shape = shape,
@@ -103,48 +121,65 @@ fun TrackArtwork(
             !albumArtUri.isNullOrBlank() -> albumArtUri
             else -> null
         }
-        if (modelData != null) {
-            SubcomposeAsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(modelData)
-                    .apply {
-                        if (!imageCacheKey.isNullOrBlank() && modelData is ByteArray) {
-                            memoryCacheKey("${imageCacheKey}_${modelData.size}")
-                        }
-                    }
-                    .crossfade(true)
-                    .build(),
-                contentDescription = stringResource(R.string.cd_album_art, title),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-                error = { ArtworkFallback() },
-                loading = { ArtworkFallback() },
-            )
-        } else {
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Lightweight always-present fallback avoids SubcomposeAsyncImage subcomposition jank in LazyColumn.
             ArtworkFallback()
+            if (modelData != null) {
+                val request = remember(context, modelData, imageCacheKey, decodeSizePx, isLowRam) {
+                    ImageRequest.Builder(context)
+                        .data(modelData)
+                        .size(decodeSizePx)
+                        .allowRgb565(isLowRam)
+                        .crossfade(if (isLowRam) 140 else 200)
+                        .apply {
+                            if (!imageCacheKey.isNullOrBlank() && modelData is ByteArray) {
+                                memoryCacheKey("${imageCacheKey}_${modelData.size}")
+                            }
+                        }
+                        .build()
+                }
+                AsyncImage(
+                    model = request,
+                    contentDescription = stringResource(R.string.cd_album_art, title),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun ArtworkFallback() {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val surfaceVariant = MaterialTheme.colorScheme.surfaceVariant
+    val isLowRam = LocalLowRamDevice.current
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                        MaterialTheme.colorScheme.surfaceVariant,
-                    ),
-                ),
+            .then(
+                if (isLowRam) {
+                    Modifier.background(surfaceVariant)
+                } else {
+                    Modifier.drawWithCache {
+                        val brush = Brush.linearGradient(
+                            colors = listOf(
+                                primaryColor.copy(alpha = 0.25f),
+                                surfaceVariant,
+                            ),
+                        )
+                        onDrawBehind {
+                            drawRect(brush = brush)
+                        }
+                    }
+                },
             ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = Icons.Rounded.MusicNote,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = primaryColor,
             modifier = Modifier.size(22.dp),
         )
     }
@@ -166,12 +201,12 @@ fun MiniPlayer(
     AnimatedVisibility(
         visible = track != null,
         enter = slideInVertically(
-            animationSpec = spring(dampingRatio = 0.82f, stiffness = 400f),
-        ) { it / 2 } + fadeIn(tween(200)) + scaleIn(
-            initialScale = 0.94f,
-            animationSpec = spring(dampingRatio = 0.82f, stiffness = 400f),
+            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        ) { it / 2 } + fadeIn(tween(160)) + scaleIn(
+            initialScale = 0.96f,
+            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         ),
-        exit = slideOutVertically(tween(180)) { it / 2 } + fadeOut(tween(140)),
+        exit = slideOutVertically(tween(140)) { it / 2 } + fadeOut(tween(120)),
         modifier = modifier,
     ) {
         if (track != null) {
@@ -179,14 +214,15 @@ fun MiniPlayer(
             val isCardPressed by cardInteractionSource.collectIsPressedAsState()
             val cardPressScale = animateFloatAsState(
                 targetValue = if (isCardPressed) 0.975f else 1f,
-                animationSpec = spring(
-                    dampingRatio = 0.72f,
-                    stiffness = Spring.StiffnessMedium,
+                animationSpec = tween(
+                    durationMillis = 110,
+                    easing = FastOutSlowInEasing,
                 ),
                 label = "mini_player_press_scale",
             )
 
             val context = LocalContext.current
+            val isLowRam = LocalLowRamDevice.current
 
             Box(
                 modifier = Modifier
@@ -231,8 +267,8 @@ fun MiniPlayer(
                         ),
                     shape = MiniPlayerCornerShape,
                     color = MiniPlayerCardColor,
-                    tonalElevation = 8.dp,
-                    shadowElevation = 14.dp,
+                    tonalElevation = 0.dp,
+                    shadowElevation = if (isLowRam) 0.dp else 10.dp,
                     border = BorderStroke(
                         width = 1.dp,
                         color = Color.White.copy(alpha = 0.08f),
@@ -243,8 +279,8 @@ fun MiniPlayer(
                         AnimatedContent(
                             targetState = track.albumArtUri to track.title,
                             transitionSpec = {
-                                fadeIn(tween(260, easing = FastOutSlowInEasing)) togetherWith
-                                    fadeOut(tween(180)) using SizeTransform(clip = false)
+                                fadeIn(tween(160, easing = FastOutSlowInEasing)) togetherWith
+                                    fadeOut(tween(120)) using SizeTransform(clip = false)
                             },
                             modifier = Modifier
                                 .width(126.dp)
@@ -253,59 +289,47 @@ fun MiniPlayer(
                             label = "mini_player_art_fade",
                         ) { (artUri, title) ->
                             Box(modifier = Modifier.fillMaxSize()) {
+                                ArtworkFallback()
                                 if (!artUri.isNullOrBlank()) {
-                                    SubcomposeAsyncImage(
-                                        model = ImageRequest.Builder(context)
+                                    val decodeW = if (isLowRam) 220 else 260
+                                    val decodeH = if (isLowRam) 132 else 148
+                                    val miniReq = remember(context, artUri, decodeW, decodeH, isLowRam) {
+                                        ImageRequest.Builder(context)
                                             .data(artUri)
-                                            .crossfade(true)
-                                            .build(),
+                                            .size(decodeW, decodeH)
+                                            .allowRgb565(isLowRam)
+                                            .crossfade(if (isLowRam) 140 else 200)
+                                            .build()
+                                    }
+                                    AsyncImage(
+                                        model = miniReq,
                                         contentDescription = stringResource(R.string.cd_album_art, title),
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize(),
-                                        error = { ArtworkFallback() },
-                                        loading = { ArtworkFallback() },
                                     )
-                                } else {
-                                    ArtworkFallback()
                                 }
                             }
                         }
 
-                        // Horizontal fade mask from left artwork seamlessly into solid MiniPlayerCardColor
-                        Box(
-                            modifier = Modifier
-                                .width(130.dp)
-                                .fillMaxHeight()
-                                .align(Alignment.CenterStart)
-                                .background(
-                                    Brush.horizontalGradient(
-                                        colorStops = arrayOf(
-                                            0.0f to MiniPlayerCardColor.copy(alpha = 0.12f),
-                                            0.36f to MiniPlayerCardColor.copy(alpha = 0.28f),
-                                            0.70f to MiniPlayerCardColor.copy(alpha = 0.86f),
-                                            1.0f to MiniPlayerCardColor,
-                                        ),
-                                    ),
-                                ),
-                        )
+                        if (!track.albumArtUri.isNullOrBlank()) {
+                            // Horizontal fade mask from left artwork seamlessly into solid MiniPlayerCardColor
+                            Box(
+                                modifier = Modifier
+                                    .width(130.dp)
+                                    .fillMaxHeight()
+                                    .align(Alignment.CenterStart)
+                                    .background(MiniPlayerHorizontalFadeBrush),
+                            )
 
-                        // Soft top/bottom tint to keep the rounded edge clean against bright covers
-                        Box(
-                            modifier = Modifier
-                                .width(130.dp)
-                                .fillMaxHeight()
-                                .align(Alignment.CenterStart)
-                                .background(
-                                    Brush.verticalGradient(
-                                        colorStops = arrayOf(
-                                            0.0f to Color.Black.copy(alpha = 0.22f),
-                                            0.3f to Color.Transparent,
-                                            0.7f to Color.Transparent,
-                                            1.0f to Color.Black.copy(alpha = 0.30f),
-                                        ),
-                                    ),
-                                ),
-                        )
+                            // Soft top/bottom tint to keep the rounded edge clean against bright covers
+                            Box(
+                                modifier = Modifier
+                                    .width(130.dp)
+                                    .fillMaxHeight()
+                                    .align(Alignment.CenterStart)
+                                    .background(MiniPlayerVerticalFadeBrush),
+                            )
+                        }
 
                         // Foreground row: animated track title/subtitle + clean white Play/Pause & FastForward
                         Row(
@@ -318,10 +342,10 @@ fun MiniPlayer(
                             AnimatedContent(
                                 targetState = track,
                                 transitionSpec = {
-                                    (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
-                                        slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 4 }) togetherWith
-                                        (fadeOut(tween(150)) +
-                                            slideOutVertically(tween(150)) { -it / 4 }) using SizeTransform(clip = false)
+                                    (fadeIn(tween(150, easing = FastOutSlowInEasing)) +
+                                        slideInVertically(tween(150, easing = FastOutSlowInEasing)) { it / 4 }) togetherWith
+                                        (fadeOut(tween(120)) +
+                                            slideOutVertically(tween(120)) { -it / 4 }) using SizeTransform(clip = false)
                                 },
                                 modifier = Modifier.weight(1f),
                                 label = "mini_player_track_text",

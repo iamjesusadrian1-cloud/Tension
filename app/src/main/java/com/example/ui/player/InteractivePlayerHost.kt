@@ -1,7 +1,8 @@
 package com.example.ui.player
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,7 +31,11 @@ import com.example.model.AudioTrack
 import com.example.model.LiveTransitionUiState
 import com.example.model.LyricsSyncStyle
 import com.example.playback.PlaybackUiState
+import com.example.platform.LocalLowRamDevice
 import com.example.ui.components.MiniPlayer
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 private val PlayerSheetRoundedShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
@@ -41,9 +46,9 @@ fun InteractivePlayerHost(
     showMiniPlayer: Boolean,
     showBottomNavBar: Boolean = false,
     playbackState: PlaybackUiState,
+    positionMsFlow: StateFlow<Long> = remember { MutableStateFlow(playbackState.positionMs) },
     isFavorite: Boolean,
     equalizerEnabled: Boolean,
-    powerSavingModeEnabled: Boolean,
     currentTrackLyrics: TrackLyricsData,
     lyricsSyncStyle: LyricsSyncStyle = LyricsSyncStyle.PHRASE,
     liveTransitionState: LiveTransitionUiState = LiveTransitionUiState(),
@@ -79,17 +84,24 @@ fun InteractivePlayerHost(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    val playerSpringSpec = remember {
-        spring<Float>(
-            dampingRatio = 0.85f,
-            stiffness = 360f,
+    val isLowRam = LocalLowRamDevice.current
+    val openTweenSpec = remember(isLowRam) {
+        tween<Float>(
+            durationMillis = if (isLowRam) 170 else 200,
+            easing = FastOutSlowInEasing,
+        )
+    }
+    val closeTweenSpec = remember(isLowRam) {
+        tween<Float>(
+            durationMillis = if (isLowRam) 150 else 180,
+            easing = FastOutSlowInEasing,
         )
     }
 
     // Read Animatable value via derivedStateOf so expansion only recomposes at visibility boundaries,
     // keeping all 60/120fps motion purely on GPU graphicsLayer transforms.
     val currentShowMiniPlayer by rememberUpdatedState(showMiniPlayer)
-    val showScrim by remember { derivedStateOf { expansion.value > 0.004f } }
+    val showScrim by remember { derivedStateOf { expansion.value > 0.004f && expansion.value < 0.995f } }
     val showMini by remember { derivedStateOf { currentShowMiniPlayer && expansion.value < 0.45f } }
     val showFull by remember { derivedStateOf { expansion.value > 0.004f } }
     val useRoundedTop by remember { derivedStateOf { expansion.value < 0.992f } }
@@ -103,7 +115,7 @@ fun InteractivePlayerHost(
         if (expansion.targetValue != target || kotlin.math.abs(expansion.value - target) > 0.001f) {
             expansion.animateTo(
                 targetValue = target,
-                animationSpec = playerSpringSpec,
+                animationSpec = if (isPlayerExpanded) openTweenSpec else closeTweenSpec,
             )
         }
     }
@@ -145,15 +157,9 @@ fun InteractivePlayerHost(
                     bottomBarHeightOffset = if (showBottomNavBar) 74.dp else 0.dp,
                     onClick = {
                         onExpandPlayer()
-                        coroutineScope.launch {
-                            expansion.animateTo(
-                                targetValue = 1f,
-                                animationSpec = playerSpringSpec,
-                            )
-                        }
                     },
                     onSwipeDrag = { deltaY ->
-                        coroutineScope.launch {
+                        coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
                             val next = (expansion.value - deltaY / containerHeightPx).coerceIn(0f, 1f)
                             expansion.snapTo(next)
                         }
@@ -161,44 +167,51 @@ fun InteractivePlayerHost(
                     onSwipeEnd = { velocityY ->
                         val shouldExpand = velocityY < -700f ||
                             (velocityY <= 350f && expansion.value > 0.22f)
-                        if (shouldExpand) {
-                            onExpandPlayer()
+                        if (shouldExpand != isPlayerExpanded) {
+                            if (shouldExpand) {
+                                onExpandPlayer()
+                            } else {
+                                onCollapsePlayer()
+                            }
                         } else {
-                            onCollapsePlayer()
-                        }
-                        coroutineScope.launch {
-                            expansion.animateTo(
-                                targetValue = if (shouldExpand) 1f else 0f,
-                                animationSpec = playerSpringSpec,
-                            )
+                            coroutineScope.launch {
+                                expansion.animateTo(
+                                    targetValue = if (shouldExpand) 1f else 0f,
+                                    animationSpec = if (shouldExpand) openTweenSpec else closeTweenSpec,
+                                )
+                            }
                         }
                     },
                 )
             }
         }
 
-        // Full Player sheet expanding/collapsing smoothly like a card on the GPU RenderNode
+        // Full Player sheet expanding/collapsing purely via GPU transforms (no offscreen alpha buffer!)
         if (showFull) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
                         val p = expansion.value.coerceIn(0f, 1f)
-                        translationY = (1f - p) * containerHeightPx * 0.65f
-                        val cardScale = 0.88f + (0.12f * p)
-                        scaleX = cardScale
-                        scaleY = cardScale
-                        transformOrigin = TransformOrigin(0.5f, 0.92f)
-                        alpha = (p * 3.2f).coerceIn(0f, 1f)
-                        shape = if (useRoundedTop) PlayerSheetRoundedShape else RectangleShape
-                        clip = useRoundedTop
+                        if (isLowRam) {
+                            // Pure hardware translate avoids per-frame rounded-rect clipping and offscreen RGBA buffers.
+                            translationY = (1f - p) * containerHeightPx
+                        } else {
+                            translationY = (1f - p) * containerHeightPx * 0.65f
+                            val cardScale = 0.92f + (0.08f * p)
+                            scaleX = cardScale
+                            scaleY = cardScale
+                            transformOrigin = TransformOrigin(0.5f, 0.92f)
+                            shape = if (useRoundedTop) PlayerSheetRoundedShape else RectangleShape
+                            clip = useRoundedTop
+                        }
                     },
             ) {
                 PlayerScreen(
                     playbackState = playbackState,
+                    positionMsFlow = positionMsFlow,
                     isFavorite = isFavorite,
                     equalizerEnabled = equalizerEnabled,
-                    powerSavingModeEnabled = powerSavingModeEnabled,
                     isExpanded = isPlayerExpanded,
                     currentTrackLyrics = currentTrackLyrics,
                     lyricsSyncStyle = lyricsSyncStyle,
@@ -207,15 +220,9 @@ fun InteractivePlayerHost(
                     snackbarHostState = snackbarHostState,
                     onCollapse = {
                         onCollapsePlayer()
-                        coroutineScope.launch {
-                            expansion.animateTo(
-                                targetValue = 0f,
-                                animationSpec = playerSpringSpec,
-                            )
-                        }
                     },
                     onSwipeCollapseDrag = { deltaY, heightPx ->
-                        coroutineScope.launch {
+                        coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
                             val next = (expansion.value - deltaY / heightPx).coerceIn(0f, 1f)
                             expansion.snapTo(next)
                         }
@@ -223,16 +230,20 @@ fun InteractivePlayerHost(
                     onSwipeCollapseEnd = { velocityY, _ ->
                         val shouldCollapse = velocityY > 700f ||
                             (velocityY >= -350f && expansion.value < 0.78f)
-                        if (shouldCollapse) {
-                            onCollapsePlayer()
+                        val targetExpanded = !shouldCollapse
+                        if (targetExpanded != isPlayerExpanded) {
+                            if (shouldCollapse) {
+                                onCollapsePlayer()
+                            } else {
+                                onExpandPlayer()
+                            }
                         } else {
-                            onExpandPlayer()
-                        }
-                        coroutineScope.launch {
-                            expansion.animateTo(
-                                targetValue = if (shouldCollapse) 0f else 1f,
-                                animationSpec = playerSpringSpec,
-                            )
+                            coroutineScope.launch {
+                                expansion.animateTo(
+                                    targetValue = if (shouldCollapse) 0f else 1f,
+                                    animationSpec = if (shouldCollapse) closeTweenSpec else openTweenSpec,
+                                )
+                            }
                         }
                     },
                     onToggleFavorite = onToggleFavorite,

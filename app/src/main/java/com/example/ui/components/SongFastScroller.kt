@@ -111,7 +111,7 @@ fun SongFastScroller(
     AnimatedVisibility(
         visible = isScrollerVisible,
         enter = fadeIn(animationSpec = tween(160)),
-        exit = fadeOut(animationSpec = tween(320)),
+        exit = fadeOut(animationSpec = tween(180)),
         modifier = modifier,
     ) {
         if (isAlphabetical) {
@@ -146,10 +146,13 @@ private fun AlphabetFastScroller(
     val coroutineScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
 
-    val letterIndexMap = remember(tracks) {
+    val trackBuckets = remember(tracks) {
+        tracks.map { resolveAlphabetBucket(it.title) }
+    }
+
+    val letterIndexMap = remember(trackBuckets) {
         buildMap<Char, Int> {
-            tracks.forEachIndexed { index, track ->
-                val bucket = resolveAlphabetBucket(track.title)
+            trackBuckets.forEachIndexed { index, bucket ->
                 if (!containsKey(bucket)) {
                     put(bucket, index)
                 }
@@ -157,11 +160,11 @@ private fun AlphabetFastScroller(
         }
     }
 
-    val currentVisibleLetter by remember(tracks, listState, headerItemCount) {
+    val currentVisibleLetter by remember(trackBuckets, listState, headerItemCount) {
         derivedStateOf {
             val idx = (listState.firstVisibleItemIndex - headerItemCount)
-                .coerceIn(0, tracks.lastIndex)
-            resolveAlphabetBucket(tracks[idx].title)
+                .coerceIn(0, trackBuckets.lastIndex)
+            trackBuckets[idx]
         }
     }
 
@@ -277,17 +280,17 @@ private fun AlphabetFastScroller(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(1.dp),
                     ) {
+                        val primaryColor = MaterialTheme.colorScheme.primary
+                        val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+                        val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
                         displayChars.forEach { letter ->
                             val isSelected = letter == activeLetter
                             val hasTracks = letter in letterIndexMap
-                            val textColor by animateColorAsState(
-                                targetValue = when {
-                                    isSelected -> MaterialTheme.colorScheme.primary
-                                    hasTracks -> MaterialTheme.colorScheme.onSurface
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-                                },
-                                label = "alpha_letter_color",
-                            )
+                            val textColor = when {
+                                isSelected -> primaryColor
+                                hasTracks -> onSurfaceColor
+                                else -> mutedColor
+                            }
                             Text(
                                 text = letter.toString(),
                                 fontSize = if (displayChars.size > 20) 9.5.sp else 11.sp,
@@ -425,11 +428,13 @@ private fun ThumbSliderFastScroller(
     }
 }
 
+private val COMBINING_MARKS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
+
 private fun resolveAlphabetBucket(title: String): Char {
     val trimmed = title.trim()
     if (trimmed.isEmpty()) return '#'
     val normalized = Normalizer.normalize(trimmed.substring(0, 1), Normalizer.Form.NFD)
-        .replace("\\p{InCombiningDiacriticalMarks}+".toRegex(), "")
+        .replace(COMBINING_MARKS_REGEX, "")
     val ch = normalized.firstOrNull()?.uppercaseChar() ?: '#'
     return if (ch in 'A'..'Z') ch else '#'
 }

@@ -1,5 +1,6 @@
 package com.example.model
 
+import androidx.compose.runtime.Immutable
 import java.util.Locale
 
 enum class SongSortOrder {
@@ -7,6 +8,7 @@ enum class SongSortOrder {
     MOST_PLAYED,
 }
 
+@Immutable
 data class AudioTrack(
     val id: String,
     val contentUri: String,
@@ -18,6 +20,7 @@ data class AudioTrack(
     val dateAddedMs: Long = 0L,
 )
 
+@Immutable
 data class LibraryStats(
     val totalSongs: Int = 0,
     val totalMinutesPlayed: Long = 0L,

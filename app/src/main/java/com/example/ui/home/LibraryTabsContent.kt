@@ -391,7 +391,11 @@ fun PlaylistsTabView(
                     ),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    itemsIndexed(selectedPlaylistTracks, key = { _, t -> t.id }) { idx, track ->
+                    itemsIndexed(
+                        items = selectedPlaylistTracks,
+                        key = { _, t -> t.id },
+                        contentType = { _, _ -> "playlist_track_row" },
+                    ) { idx, track ->
                         val isCurrent = track.contentUri == currentPlayingUri
                         val analysisA = trackAnalysesByUri[track.contentUri]
 
@@ -607,7 +611,11 @@ fun PlaylistsTabView(
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(smartTracks, key = { it.contentUri }) { track ->
+                    items(
+                        items = smartTracks,
+                        key = { it.contentUri },
+                        contentType = { "smart_track_row" },
+                    ) { track ->
                         val isCurrent = track.contentUri == currentPlayingUri
                         val playCount = if (showPlayCounts) {
                             trackStatsByUri[track.contentUri]?.playCount ?: 0
@@ -716,7 +724,11 @@ fun PlaylistsTabView(
                 )
             }
 
-            items(playlists, key = { it.id }) { playlist ->
+            items(
+                items = playlists,
+                key = { it.id },
+                contentType = { "playlist_card" },
+            ) { playlist ->
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -894,7 +906,11 @@ fun ArtistsTabView(
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            items(artists, key = { it.name }) { group ->
+            items(
+                items = artists,
+                key = { it.name },
+                contentType = { "artist_card" },
+            ) { group ->
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1070,7 +1086,11 @@ fun AlbumsTabView(
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(selectedAlbum.tracks, key = { it.contentUri }) { track ->
+                items(
+                    items = selectedAlbum.tracks,
+                    key = { it.contentUri },
+                    contentType = { "album_track_row" },
+                ) { track ->
                     val isCurrent = track.contentUri == currentPlayingUri
                     SongListItem(
                         track = track,
@@ -1105,7 +1125,11 @@ fun AlbumsTabView(
             ),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            items(albums, key = { it.name }) { group ->
+            items(
+                items = albums,
+                key = { it.name },
+                contentType = { "album_card" },
+            ) { group ->
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()

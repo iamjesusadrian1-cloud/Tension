@@ -3,6 +3,9 @@ package com.example.ui.components
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,10 +22,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -66,6 +71,7 @@ fun TrackLongPressMenuSheet(
     track: AudioTrack,
     onDeleteToTrash: (AudioTrack) -> Unit,
     onRenameRequest: (AudioTrack) -> Unit,
+    onChangeArtworkRequest: (AudioTrack) -> Unit = {},
     onHideTrack: (AudioTrack) -> Unit,
     onShowInfoRequest: (AudioTrack) -> Unit,
     onAddToPlaylist: (AudioTrack) -> Unit,
@@ -130,6 +136,18 @@ fun TrackLongPressMenuSheet(
                 onClick = {
                     onDismiss()
                     onRenameRequest(track)
+                },
+            )
+
+            TrackContextActionRow(
+                icon = Icons.Rounded.AddPhotoAlternate,
+                title = stringResource(R.string.track_action_artwork),
+                subtitle = stringResource(R.string.track_action_artwork_desc),
+                tint = MaterialTheme.colorScheme.primary,
+                testTag = "track_menu_artwork",
+                onClick = {
+                    onDismiss()
+                    onChangeArtworkRequest(track)
                 },
             )
 
@@ -248,10 +266,22 @@ private fun TrackContextActionRow(
 fun RenameTrackDialog(
     track: AudioTrack,
     onDismiss: () -> Unit,
-    onConfirm: (newTitle: String, newArtist: String?) -> Unit,
+    onConfirm: (newTitle: String, newArtist: String?, newArtworkUri: Uri?) -> Unit,
 ) {
     var titleText by remember(track) { mutableStateOf(track.title) }
     var artistText by remember(track) { mutableStateOf(track.artist) }
+    var selectedArtworkUri by remember(track) { mutableStateOf<Uri?>(null) }
+
+    val artworkPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { pickedUri ->
+        if (pickedUri != null) {
+            selectedArtworkUri = pickedUri
+        }
+    }
+
+    val previewArtworkUri = selectedArtworkUri?.toString() ?: track.albumArtUri
+    val hasChanges = titleText.isNotBlank()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -265,6 +295,81 @@ fun RenameTrackDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    TrackArtwork(
+                        albumArtUri = previewArtworkUri,
+                        title = titleText.ifBlank { track.title },
+                        modifier = Modifier
+                            .size(84.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                artworkPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            }
+                            .testTag("rename_artwork_preview"),
+                        cornerRadius = 14,
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.dialog_artwork_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                artworkPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("rename_pick_artwork_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AddPhotoAlternate,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.size(6.dp))
+                            Text(
+                                text = stringResource(
+                                    if (selectedArtworkUri != null) {
+                                        R.string.dialog_artwork_change
+                                    } else {
+                                        R.string.dialog_artwork_add
+                                    },
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text(
+                            text = stringResource(
+                                if (selectedArtworkUri != null) {
+                                    R.string.dialog_artwork_selected
+                                } else {
+                                    R.string.dialog_artwork_hint
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (selectedArtworkUri != null) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = titleText,
                     onValueChange = { titleText = it },
@@ -290,11 +395,11 @@ fun RenameTrackDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (titleText.isNotBlank()) {
-                        onConfirm(titleText, artistText)
+                    if (hasChanges) {
+                        onConfirm(titleText, artistText, selectedArtworkUri)
                     }
                 },
-                enabled = titleText.isNotBlank(),
+                enabled = hasChanges,
                 modifier = Modifier.testTag("rename_confirm_button"),
             ) {
                 Text(stringResource(R.string.lyrics_save))

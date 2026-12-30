@@ -368,6 +368,10 @@ object PlaybackRuntime {
                         volumeNormalization = prefs.volumeNormalization,
                         skipSilenceEnabled = prefs.skipSilenceEnabled,
                         fadeOnPauseEnabled = prefs.fadeOnPauseEnabled,
+                        fadeOnPauseDurationMs = prefs.fadeOnPauseDurationMs.coerceIn(
+                            0,
+                            com.example.model.MAX_FADE_PAUSE_MS,
+                        ),
                     ),
                 )
             }

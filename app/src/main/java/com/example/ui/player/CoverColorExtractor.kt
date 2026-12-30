@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.util.LruCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
@@ -18,14 +19,32 @@ data class CoverGradientPalette(
     val tertiary: Color,
 )
 
+private val coverPaletteCache = LruCache<String, CoverGradientPalette>(48)
+private val noArtworkSentinelKeys = HashSet<String>(64)
+
 suspend fun extractCoverGradientColors(
     context: Context,
     albumArtUri: String?,
     contentUri: String?,
     fallback: CoverGradientPalette,
 ): CoverGradientPalette = withContext(Dispatchers.IO) {
+    val cacheKey = "${albumArtUri.orEmpty()}|${contentUri.orEmpty()}"
+    if (cacheKey != "|") {
+        coverPaletteCache.get(cacheKey)?.let { return@withContext it }
+        synchronized(noArtworkSentinelKeys) {
+            if (cacheKey in noArtworkSentinelKeys) return@withContext fallback
+        }
+    }
     val bitmap = loadSampledArtworkBitmap(context, albumArtUri, contentUri)
-        ?: return@withContext fallback
+    if (bitmap == null) {
+        if (cacheKey != "|") {
+            synchronized(noArtworkSentinelKeys) {
+                if (noArtworkSentinelKeys.size > 256) noArtworkSentinelKeys.clear()
+                noArtworkSentinelKeys.add(cacheKey)
+            }
+        }
+        return@withContext fallback
+    }
 
     try {
         val w = bitmap.width
@@ -117,7 +136,11 @@ suspend fun extractCoverGradientColors(
             primary = tuneCoverStop(baseArgb, minL = 0.28f, maxL = 0.50f, minSatBoost = 0.10f),
             secondary = tuneCoverStop(rawSecond, minL = 0.22f, maxL = 0.42f, minSatBoost = 0.08f),
             tertiary = tuneCoverStop(rawThird, minL = 0.16f, maxL = 0.34f, minSatBoost = 0.06f),
-        )
+        ).also { extracted ->
+            if (cacheKey != "|") {
+                coverPaletteCache.put(cacheKey, extracted)
+            }
+        }
     } finally {
         if (!bitmap.isRecycled) bitmap.recycle()
     }
@@ -168,11 +191,9 @@ private fun loadSampledArtworkBitmap(
     contentUri: String?,
 ): Bitmap? {
     if (!albumArtUri.isNullOrBlank()) {
-        val bytes = runCatching {
-            context.contentResolver.openInputStream(Uri.parse(albumArtUri))?.use { it.readBytes() }
-        }.getOrNull()
-        if (bytes != null && bytes.isNotEmpty()) {
-            decodeSampled(bytes)?.let { return it }
+        val uri = runCatching { Uri.parse(albumArtUri) }.getOrNull()
+        if (uri != null) {
+            decodeSampledFromUri(context, uri)?.let { return it }
         }
     }
 
@@ -191,6 +212,29 @@ private fun loadSampledArtworkBitmap(
         }
     }
     return null
+}
+
+private fun decodeSampledFromUri(context: Context, uri: Uri): Bitmap? {
+    return runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, bounds)
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+
+        var sample = 1
+        val largest = max(bounds.outWidth, bounds.outHeight)
+        while (largest / sample > 96) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, opts)
+        }
+    }.getOrNull()
 }
 
 private fun decodeSampled(bytes: ByteArray): Bitmap? {

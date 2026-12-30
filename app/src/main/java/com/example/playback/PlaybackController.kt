@@ -281,28 +281,37 @@ class PlaybackController(
     }
 
     fun togglePlayPause() {
+        val fadeMs = if (audioSettings.fadeOnPauseEnabled) {
+            audioSettings.fadeOnPauseDurationMs.coerceIn(0, com.example.model.MAX_FADE_PAUSE_MS).toLong()
+        } else {
+            0L
+        }
         if (exoPlayer.isPlaying) {
-            if (audioSettings.fadeOnPauseEnabled) {
-                fadeJob?.cancel()
+            fadeJob?.cancel()
+            if (fadeMs > 0L) {
                 fadeJob = scope.launch {
-                    fadeVolumeSuspending(from = exoPlayer.volume, to = 0f, durationMs = 200L)
+                    fadeVolumeSuspending(from = exoPlayer.volume, to = 0f, durationMs = fadeMs)
                     exoPlayer.pause()
                     exoPlayer.volume = targetBaseVolume()
                 }
             } else {
                 exoPlayer.pause()
+                exoPlayer.volume = targetBaseVolume()
             }
         } else {
+            fadeJob?.cancel()
             if (exoPlayer.playbackState == Player.STATE_IDLE && activeQueue.isNotEmpty()) {
                 exoPlayer.prepare()
             }
             onPlaybackSessionRequested()
-            if (audioSettings.fadeOnPauseEnabled) {
-                exoPlayer.volume = 0.05f
+            val target = targetBaseVolume()
+            if (fadeMs > 0L) {
+                val startVol = (target * 0.12f).coerceIn(0f, target)
+                exoPlayer.volume = startVol
                 exoPlayer.play()
-                fadeVolume(from = 0.05f, to = targetBaseVolume(), durationMs = 220L)
+                fadeVolume(from = startVol, to = target, durationMs = fadeMs)
             } else {
-                exoPlayer.volume = targetBaseVolume()
+                exoPlayer.volume = target
                 exoPlayer.play()
             }
         }
@@ -455,16 +464,23 @@ class PlaybackController(
         }
     }
 
-    fun updateTrackMetadata(contentUri: String, newTitle: String, newArtist: String?) {
+    fun updateTrackMetadata(
+        contentUri: String,
+        newTitle: String,
+        newArtist: String?,
+        newArtworkUri: String? = null,
+    ) {
         val cleanedTitle = newTitle.trim()
-        if (cleanedTitle.isEmpty()) return
         val cleanedArtist = newArtist?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanedArtwork = newArtworkUri?.takeIf { it.isNotBlank() }
+        if (cleanedTitle.isEmpty() && cleanedArtwork == null) return
 
         activeQueue = activeQueue.map { item ->
             if (item.contentUri == contentUri) {
                 item.copy(
-                    title = cleanedTitle,
+                    title = cleanedTitle.ifEmpty { item.title },
                     artist = cleanedArtist ?: item.artist,
+                    albumArtUri = cleanedArtwork ?: item.albumArtUri,
                 )
             } else {
                 item
@@ -473,8 +489,9 @@ class PlaybackController(
         preShuffleQueue = preShuffleQueue.map { item ->
             if (item.contentUri == contentUri) {
                 item.copy(
-                    title = cleanedTitle,
+                    title = cleanedTitle.ifEmpty { item.title },
                     artist = cleanedArtist ?: item.artist,
+                    albumArtUri = cleanedArtwork ?: item.albumArtUri,
                 )
             } else {
                 item
@@ -484,8 +501,9 @@ class PlaybackController(
             val updatedCurrent = state.currentTrack?.let { current ->
                 if (current.contentUri == contentUri) {
                     current.copy(
-                        title = cleanedTitle,
+                        title = cleanedTitle.ifEmpty { current.title },
                         artist = cleanedArtist ?: current.artist,
+                        albumArtUri = cleanedArtwork ?: current.albumArtUri,
                     )
                 } else {
                     current
@@ -670,13 +688,28 @@ class PlaybackController(
     }
 
     private suspend fun fadeVolumeSuspending(from: Float, to: Float, durationMs: Long) {
-        val steps = 10
-        val stepDelay = (durationMs / steps).coerceAtLeast(15L)
-        for (i in 1..steps) {
-            val fraction = i / steps.toFloat()
-            exoPlayer.volume = (from + (to - from) * fraction).coerceIn(0f, 1f)
-            delay(stepDelay)
+        if (durationMs <= 0L) {
+            exoPlayer.volume = to.coerceIn(0f, 1f)
+            return
         }
+        val startAt = android.os.SystemClock.elapsedRealtime()
+        val isFadeOut = to < from
+        while (true) {
+            val elapsed = android.os.SystemClock.elapsedRealtime() - startAt
+            val rawProgress = (elapsed.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+            // Perceptual ease: drops quickly on fade-out and rises crisply on fade-in
+            val eased = if (isFadeOut) {
+                val inv = 1f - rawProgress
+                1f - (inv * inv)
+            } else {
+                rawProgress * rawProgress
+            }
+            exoPlayer.volume = (from + (to - from) * eased).coerceIn(0f, 1f)
+            if (rawProgress >= 1f) break
+            val remaining = durationMs - elapsed
+            delay(remaining.coerceIn(1L, 12L))
+        }
+        exoPlayer.volume = to.coerceIn(0f, 1f)
     }
 
     private fun applyStoredParameters() {
@@ -732,55 +765,80 @@ class PlaybackController(
         progressJob?.cancel()
         progressJob = scope.launch {
             var accumulatedMs = 0L
-            while (isActive) {
-                if (exoPlayer.isPlaying) {
-                    val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
-                    val dur = exoPlayer.duration.takeIf { it > 0L }
-                        ?: _playbackState.value.durationMs
-                    _playbackState.update {
-                        it.copy(
-                            positionMs = pos,
-                            durationMs = dur,
-                            isPlaying = true,
-                        )
-                    }
+            var accumulatedTrack: AudioTrack? = null
+            var lastTickAt = android.os.SystemClock.elapsedRealtime()
+            fun flushStats() {
+                val track = accumulatedTrack ?: _playbackState.value.currentTrack
+                if (track != null && accumulatedMs > 0L) {
+                    onListeningElapsed(track, accumulatedMs)
+                }
+                accumulatedMs = 0L
+            }
+            try {
+                while (isActive) {
+                    val nowAt = android.os.SystemClock.elapsedRealtime()
+                    val elapsedMs = (nowAt - lastTickAt).coerceIn(0L, 1500L)
+                    lastTickAt = nowAt
 
-                    // Smooth crossfade near track end when enabled
-                    val crossfadeMs = audioSettings.crossfadeSeconds * 1000L
-                    val currentTrack = _playbackState.value.currentTrack
-                    if (
-                        crossfadeMs > 0L &&
-                        dur > crossfadeMs + 1500L &&
-                        exoPlayer.repeatMode != Player.REPEAT_MODE_ONE &&
-                        exoPlayer.mediaItemCount > 1 &&
-                        exoPlayer.hasNextMediaItem() &&
-                        currentTrack != null &&
-                        crossfadeTriggerLockUri != currentTrack.contentUri
-                    ) {
-                        val remaining = dur - pos
-                        if (remaining in 1L..crossfadeMs) {
-                            val halfFade = (crossfadeMs / 2L).coerceAtLeast(800L)
-                            if (remaining <= halfFade) {
-                                crossfadeTriggerLockUri = currentTrack.contentUri
-                                exoPlayer.seekToNextMediaItem()
+                    if (exoPlayer.isPlaying) {
+                        val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                        val dur = exoPlayer.duration.takeIf { it > 0L }
+                            ?: _playbackState.value.durationMs
+                        _playbackState.update {
+                            if (it.positionMs == pos && it.durationMs == dur && it.isPlaying) {
+                                it
                             } else {
-                                val fadeWindow = (crossfadeMs - halfFade).coerceAtLeast(500L)
-                                val frac = ((remaining - halfFade).toFloat() / fadeWindow.toFloat()).coerceIn(0.08f, 1f)
-                                exoPlayer.volume = targetBaseVolume() * frac
+                                it.copy(
+                                    positionMs = pos,
+                                    durationMs = dur,
+                                    isPlaying = true,
+                                )
                             }
                         }
-                    }
 
-                    accumulatedMs += 100L
-                    if (accumulatedMs >= 1000L) {
-                        val track = _playbackState.value.currentTrack
-                        if (track != null) {
-                            onListeningElapsed(track, accumulatedMs)
+                        // Smooth crossfade near track end when enabled
+                        val crossfadeMs = audioSettings.crossfadeSeconds * 1000L
+                        val currentTrack = _playbackState.value.currentTrack
+                        if (
+                            crossfadeMs > 0L &&
+                            dur > crossfadeMs + 1500L &&
+                            exoPlayer.repeatMode != Player.REPEAT_MODE_ONE &&
+                            exoPlayer.mediaItemCount > 1 &&
+                            exoPlayer.hasNextMediaItem() &&
+                            currentTrack != null &&
+                            crossfadeTriggerLockUri != currentTrack.contentUri
+                        ) {
+                            val remaining = dur - pos
+                            if (remaining in 1L..crossfadeMs) {
+                                val halfFade = (crossfadeMs / 2L).coerceAtLeast(800L)
+                                if (remaining <= halfFade) {
+                                    crossfadeTriggerLockUri = currentTrack.contentUri
+                                    exoPlayer.seekToNextMediaItem()
+                                } else {
+                                    val fadeWindow = (crossfadeMs - halfFade).coerceAtLeast(500L)
+                                    val frac = ((remaining - halfFade).toFloat() / fadeWindow.toFloat()).coerceIn(0.08f, 1f)
+                                    exoPlayer.volume = targetBaseVolume() * frac
+                                }
+                            }
                         }
-                        accumulatedMs = 0L
+
+                        if (currentTrack != null && accumulatedTrack != null && accumulatedTrack?.contentUri != currentTrack.contentUri) {
+                            flushStats()
+                        }
+                        accumulatedTrack = currentTrack
+                        accumulatedMs += elapsedMs
+                        if (accumulatedMs >= 5000L) {
+                            flushStats()
+                        }
+                    } else if (accumulatedMs > 0L) {
+                        flushStats()
                     }
+                    delay(250L)
                 }
-                delay(100L)
+            } finally {
+                if (accumulatedMs > 0L) {
+                    flushStats()
+                }
             }
         }
     }

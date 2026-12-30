@@ -1,9 +1,8 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -73,6 +72,7 @@ fun AxiomBottomNavBar(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
+        val isLowRam = com.example.platform.LocalLowRamDevice.current
         Surface(
             modifier = Modifier
                 .widthIn(max = 520.dp)
@@ -80,9 +80,9 @@ fun AxiomBottomNavBar(
                 .height(64.dp)
                 .testTag("axiom_bottom_nav_bar"),
             shape = RoundedCornerShape(36.dp),
-            color = Color(0xFF19191E).copy(alpha = 0.94f),
-            tonalElevation = 8.dp,
-            shadowElevation = 12.dp,
+            color = if (isLowRam) Color(0xFF19191E) else Color(0xFF19191E).copy(alpha = 0.94f),
+            tonalElevation = if (isLowRam) 0.dp else 6.dp,
+            shadowElevation = if (isLowRam) 2.dp else 10.dp,
             border = BorderStroke(
                 width = 1.dp,
                 color = Color.White.copy(alpha = 0.08f),
@@ -100,9 +100,9 @@ fun AxiomBottomNavBar(
 
                 val pillOffsetPx = animateFloatAsState(
                     targetValue = clampedSelectedIndex * stepPx,
-                    animationSpec = spring(
-                        dampingRatio = 0.80f,
-                        stiffness = 430f,
+                    animationSpec = tween(
+                        durationMillis = 180,
+                        easing = FastOutSlowInEasing,
                     ),
                     label = "nav_sliding_pill_offset",
                 )
@@ -150,9 +150,9 @@ fun AxiomBottomNavBar(
                                 isSelected -> 1.10f
                                 else -> 1.0f
                             },
-                            animationSpec = spring(
-                                dampingRatio = 0.72f,
-                                stiffness = Spring.StiffnessMedium,
+                            animationSpec = tween(
+                                durationMillis = 140,
+                                easing = FastOutSlowInEasing,
                             ),
                             label = "nav_icon_scale",
                         )

@@ -12,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
@@ -48,7 +49,6 @@ import com.example.data.lyrics.AudioMetadataWriteResult
 import com.example.model.AudioTrack
 import com.example.platform.NotificationHelper
 import com.example.platform.TrackSystemActions
-import com.example.platform.configureAppCheck
 import com.example.playback.PlaybackRuntime
 import com.example.playback.QueueShuffleResult
 import com.example.ui.components.AxiomBottomNavBar
@@ -86,13 +86,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        configureAppCheck(this, intent)
+        com.example.platform.DevicePerformance.configureOptimizedImageLoader(this)
+        val isLowRamDevice = com.example.platform.DevicePerformance.isLowRamDevice(this)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         handleOpenPlayerIntent(intent)
         setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.example.platform.LocalLowRamDevice provides isLowRamDevice,
+            ) {
             val uiState by homeViewModel.uiState.collectAsStateWithLifecycle()
             val snackbarHostState = remember { SnackbarHostState() }
             val coroutineScope = rememberCoroutineScope()
@@ -135,6 +139,7 @@ class MainActivity : ComponentActivity() {
             var infoDialogTrack by remember { mutableStateOf<AudioTrack?>(null) }
             var pendingLyricsSave by remember { mutableStateOf<PendingLyricsSave?>(null) }
             var pendingMetadataRename by remember { mutableStateOf<PendingMetadataRename?>(null) }
+            var pendingArtworkPickerTrack by remember { mutableStateOf<AudioTrack?>(null) }
             var activeDeviceDeleteRequest by remember {
                 mutableStateOf<com.example.ui.home.PendingDeviceDeleteRequest?>(null)
             }
@@ -194,21 +199,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(uiState.powerSavingModeEnabled, uiState.currentDestination) {
-                val lp = window.attributes
-                val inPlayerPowerSaving = uiState.powerSavingModeEnabled &&
-                    uiState.currentDestination == AxiomDestination.PLAYER
-                val desiredBrightness = if (inPlayerPowerSaving) {
-                    0.25f
-                } else {
-                    WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-                }
-                if (lp.screenBrightness != desiredBrightness) {
-                    lp.screenBrightness = desiredBrightness
-                    window.attributes = lp
-                }
-            }
-
             val mp3WritePermissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.StartIntentSenderForResult(),
             ) { activityResult ->
@@ -253,14 +243,22 @@ class MainActivity : ComponentActivity() {
                         track = pending.track,
                         newTitle = pending.newTitle,
                         newArtist = pending.newArtist,
-                    ) { retryResult ->
+                        preparedArtworkJpeg = pending.preparedArtworkJpeg,
+                        cachedLocalArtworkUri = pending.cachedLocalArtworkUri,
+                    ) { retryResult, _, _ ->
                         coroutineScope.launch {
                             val msg = when (retryResult) {
-                                AudioMetadataWriteResult.EmbeddedInMp3 ->
-                                    context.getString(R.string.msg_track_renamed_embedded_mp3)
-                                AudioMetadataWriteResult.UnsupportedFormat ->
+                                is AudioMetadataWriteResult.EmbeddedInMp3 ->
+                                    context.getString(
+                                        if (pending.isArtworkOnly) {
+                                            R.string.msg_track_artwork_embedded_mp3
+                                        } else {
+                                            R.string.msg_track_renamed_embedded_mp3
+                                        },
+                                    )
+                                is AudioMetadataWriteResult.UnsupportedFormat ->
                                     context.getString(R.string.msg_track_renamed_unsupported)
-                                AudioMetadataWriteResult.SavedAppOnly,
+                                is AudioMetadataWriteResult.SavedAppOnly,
                                 is AudioMetadataWriteResult.NeedsWritePermission ->
                                     context.getString(R.string.msg_track_renamed_app_only)
                                 is AudioMetadataWriteResult.Error -> retryResult.message
@@ -275,6 +273,54 @@ class MainActivity : ComponentActivity() {
                         snackbarHostState.showSnackbar(
                             context.getString(R.string.msg_track_renamed_app_only),
                         )
+                    }
+                }
+            }
+
+            val quickTrackArtworkPickerLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.PickVisualMedia(),
+            ) { pickedUri ->
+                val targetTrack = pendingArtworkPickerTrack
+                pendingArtworkPickerTrack = null
+                if (pickedUri != null && targetTrack != null) {
+                    homeViewModel.renameTrack(
+                        track = targetTrack,
+                        newTitle = targetTrack.title,
+                        newArtist = targetTrack.artist,
+                        newArtworkUri = pickedUri,
+                    ) { result, jpegBytes, localArtUri ->
+                        when (result) {
+                            is AudioMetadataWriteResult.NeedsWritePermission -> {
+                                pendingMetadataRename = PendingMetadataRename(
+                                    track = targetTrack,
+                                    newTitle = targetTrack.title,
+                                    newArtist = targetTrack.artist,
+                                    preparedArtworkJpeg = jpegBytes,
+                                    cachedLocalArtworkUri = localArtUri,
+                                    isArtworkOnly = true,
+                                )
+                                metadataWritePermissionLauncher.launch(
+                                    IntentSenderRequest.Builder(result.intentSender).build(),
+                                )
+                            }
+                            else -> {
+                                coroutineScope.launch {
+                                    val msg = when (result) {
+                                        is AudioMetadataWriteResult.EmbeddedInMp3 ->
+                                            context.getString(R.string.msg_track_artwork_embedded_mp3)
+                                        is AudioMetadataWriteResult.UnsupportedFormat ->
+                                            context.getString(R.string.msg_track_renamed_unsupported)
+                                        is AudioMetadataWriteResult.SavedAppOnly ->
+                                            context.getString(R.string.msg_track_renamed_app_only)
+                                        is AudioMetadataWriteResult.Error -> result.message
+                                        is AudioMetadataWriteResult.NeedsWritePermission ->
+                                            context.getString(R.string.msg_track_renamed_app_only)
+                                    }
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    snackbarHostState.showSnackbar(msg)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -534,19 +580,20 @@ class MainActivity : ComponentActivity() {
 
                     val liveTransitionState by homeViewModel.liveTransitionState.collectAsStateWithLifecycle()
 
-                    InteractivePlayerHost(
-                        isPlayerExpanded = isPlayerOrEq,
-                        showMiniPlayer = showMiniPlayerBar,
-                        showBottomNavBar = showBottomNavBar,
-                        playbackState = uiState.playback,
-                        isFavorite = isFavorite,
-                        equalizerEnabled = uiState.equalizer.enabled,
-                        powerSavingModeEnabled = uiState.powerSavingModeEnabled,
-                        currentTrackLyrics = uiState.currentTrackLyrics,
-                        lyricsSyncStyle = uiState.lyricsSyncStyle,
-                        liveTransitionState = liveTransitionState,
-                        knownLyricsUris = uiState.knownLyricsUris,
-                        snackbarHostState = snackbarHostState,
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        InteractivePlayerHost(
+                            isPlayerExpanded = isPlayerOrEq,
+                            showMiniPlayer = showMiniPlayerBar,
+                            showBottomNavBar = showBottomNavBar,
+                            playbackState = uiState.playback,
+                            positionMsFlow = homeViewModel.playbackPositionMs,
+                            isFavorite = isFavorite,
+                            equalizerEnabled = uiState.equalizer.enabled,
+                            currentTrackLyrics = uiState.currentTrackLyrics,
+                            lyricsSyncStyle = uiState.lyricsSyncStyle,
+                            liveTransitionState = liveTransitionState,
+                            knownLyricsUris = uiState.knownLyricsUris,
+                            snackbarHostState = snackbarHostState,
                         onExpandPlayer = {
                             if (uiState.currentDestination != AxiomDestination.PLAYER &&
                                 uiState.currentDestination != AxiomDestination.EQUALIZER
@@ -682,6 +729,7 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                     )
+                    }
 
                     // Top full-screen routes (Equalizer & Settings)
                     AnimatedVisibility(
@@ -735,6 +783,7 @@ class MainActivity : ComponentActivity() {
                             onVolumeNormalizationChange = homeViewModel::setVolumeNormalization,
                             onSkipSilenceChange = homeViewModel::setSkipSilenceEnabled,
                             onFadeOnPauseChange = homeViewModel::setFadeOnPauseEnabled,
+                            onFadeOnPauseDurationChange = homeViewModel::updateFadeOnPauseDurationMs,
                             onOpenEqualizer = {
                                 homeViewModel.navigateTo(AxiomDestination.EQUALIZER)
                             },
@@ -811,7 +860,6 @@ class MainActivity : ComponentActivity() {
                             playbackSpeed = uiState.playback.playbackSpeed,
                             pitchSemitones = uiState.playback.pitchSemitones,
                             sleepTimer = uiState.sleepTimer,
-                            powerSavingModeEnabled = uiState.powerSavingModeEnabled,
                             lyricsStatusBadge = lyricsBadge,
                             onEditTrack = {
                                 renameDialogTrack = currentTrack
@@ -874,21 +922,6 @@ class MainActivity : ComponentActivity() {
                             onOpenSleepTimer = {
                                 showPlayerSleepTimerSheet = true
                             },
-                            onTogglePowerSaving = {
-                                val nowEnabled = homeViewModel.togglePowerSavingMode()
-                                coroutineScope.launch {
-                                    snackbarHostState.currentSnackbarData?.dismiss()
-                                    snackbarHostState.showSnackbar(
-                                        context.getString(
-                                            if (nowEnabled) {
-                                                R.string.msg_power_saving_on
-                                            } else {
-                                                R.string.msg_power_saving_off
-                                            },
-                                        ),
-                                    )
-                                }
-                            },
                             onHideTrack = {
                                 homeViewModel.hideTrack(currentTrack)
                                 coroutineScope.launch {
@@ -916,7 +949,6 @@ class MainActivity : ComponentActivity() {
                         EditTransitionModal(
                             session = transitionSession,
                             onPauseMainPlayback = homeViewModel::pauseMainPlaybackForPreview,
-                            onRequestOnlineAi = homeViewModel::requestOnlineAiTransition,
                             onSave = { updatedConfig ->
                                 homeViewModel.saveTransitionConfig(updatedConfig) {
                                     coroutineScope.launch {
@@ -962,8 +994,9 @@ class MainActivity : ComponentActivity() {
                     }
 
                     if (showLyricsEditorDialog && currentTrack != null) {
+                        val livePlaybackForEditor by homeViewModel.livePlaybackState.collectAsStateWithLifecycle()
                         LyricsEditorDialog(
-                            playbackState = uiState.playback,
+                            playbackState = livePlaybackForEditor,
                             lyricsData = uiState.currentTrackLyrics,
                             onTogglePlayPause = homeViewModel::togglePlayPause,
                             onSeekTo = homeViewModel::seekTo,
@@ -1117,6 +1150,12 @@ class MainActivity : ComponentActivity() {
                             onRenameRequest = { target ->
                                 renameDialogTrack = target
                             },
+                            onChangeArtworkRequest = { target ->
+                                pendingArtworkPickerTrack = target
+                                quickTrackArtworkPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
                             onHideTrack = { target ->
                                 homeViewModel.hideTrack(target)
                                 coroutineScope.launch {
@@ -1140,19 +1179,23 @@ class MainActivity : ComponentActivity() {
                         RenameTrackDialog(
                             track = track,
                             onDismiss = { renameDialogTrack = null },
-                            onConfirm = { newTitle, newArtist ->
+                            onConfirm = { newTitle, newArtist, newArtworkUri ->
                                 renameDialogTrack = null
                                 homeViewModel.renameTrack(
                                     track = track,
                                     newTitle = newTitle,
                                     newArtist = newArtist,
-                                ) { result ->
+                                    newArtworkUri = newArtworkUri,
+                                ) { result, jpegBytes, localArtUri ->
                                     when (result) {
                                         is AudioMetadataWriteResult.NeedsWritePermission -> {
                                             pendingMetadataRename = PendingMetadataRename(
                                                 track = track,
                                                 newTitle = newTitle,
                                                 newArtist = newArtist,
+                                                preparedArtworkJpeg = jpegBytes,
+                                                cachedLocalArtworkUri = localArtUri,
+                                                isArtworkOnly = false,
                                             )
                                             metadataWritePermissionLauncher.launch(
                                                 IntentSenderRequest.Builder(result.intentSender).build(),
@@ -1161,11 +1204,11 @@ class MainActivity : ComponentActivity() {
                                         else -> {
                                             coroutineScope.launch {
                                                 val msg = when (result) {
-                                                    AudioMetadataWriteResult.EmbeddedInMp3 ->
+                                                    is AudioMetadataWriteResult.EmbeddedInMp3 ->
                                                         context.getString(R.string.msg_track_renamed_embedded_mp3)
-                                                    AudioMetadataWriteResult.UnsupportedFormat ->
+                                                    is AudioMetadataWriteResult.UnsupportedFormat ->
                                                         context.getString(R.string.msg_track_renamed_unsupported)
-                                                    AudioMetadataWriteResult.SavedAppOnly ->
+                                                    is AudioMetadataWriteResult.SavedAppOnly ->
                                                         context.getString(R.string.msg_track_renamed_app_only)
                                                     is AudioMetadataWriteResult.Error -> result.message
                                                     is AudioMetadataWriteResult.NeedsWritePermission ->
@@ -1269,6 +1312,7 @@ class MainActivity : ComponentActivity() {
                 }
                 }
             }
+            }
         }
     }
 
@@ -1319,4 +1363,7 @@ private data class PendingMetadataRename(
     val track: AudioTrack,
     val newTitle: String,
     val newArtist: String?,
+    val preparedArtworkJpeg: ByteArray? = null,
+    val cachedLocalArtworkUri: String? = null,
+    val isArtworkOnly: Boolean = false,
 )

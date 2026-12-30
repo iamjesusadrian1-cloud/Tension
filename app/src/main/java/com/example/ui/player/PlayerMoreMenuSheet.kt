@@ -22,7 +22,6 @@ import androidx.compose.material.icons.automirrored.rounded.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.ArrowCircleDown
-import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -79,7 +78,6 @@ fun PlayerMoreMenuSheet(
     playbackSpeed: Float,
     pitchSemitones: Float,
     sleepTimer: SleepTimerState,
-    powerSavingModeEnabled: Boolean,
     lyricsStatusBadge: String? = null,
     onEditTrack: () -> Unit,
     onAddToPlaylist: () -> Unit,
@@ -89,7 +87,6 @@ fun PlayerMoreMenuSheet(
     onEditTransition: (() -> Unit)? = null,
     onSetAsRingtone: () -> Unit,
     onOpenSleepTimer: () -> Unit,
-    onTogglePowerSaving: () -> Unit,
     onHideTrack: () -> Unit,
     onDeleteTrack: () -> Unit,
     onDismiss: () -> Unit,
@@ -275,24 +272,6 @@ fun PlayerMoreMenuSheet(
                     onDismiss()
                     onOpenSleepTimer()
                 },
-            )
-
-            PlayerMenuActionRow(
-                icon = Icons.Rounded.BatteryChargingFull,
-                label = stringResource(R.string.player_menu_power_saving),
-                iconTint = if (powerSavingModeEnabled) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                trailingContent = {
-                    Switch(
-                        checked = powerSavingModeEnabled,
-                        onCheckedChange = { onTogglePowerSaving() },
-                    )
-                },
-                testTag = "player_menu_power_saving",
-                onClick = onTogglePowerSaving,
             )
 
             HorizontalDivider(

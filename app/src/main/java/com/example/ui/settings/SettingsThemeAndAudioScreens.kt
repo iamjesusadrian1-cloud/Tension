@@ -1,5 +1,6 @@
 package com.example.ui.settings
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -202,6 +203,7 @@ fun AudioSettingsSubScreen(
     onVolumeNormalizationChange: (Boolean) -> Unit,
     onSkipSilenceChange: (Boolean) -> Unit,
     onFadeOnPauseChange: (Boolean) -> Unit,
+    onFadeOnPauseDurationChange: (Int) -> Unit,
     onOpenEqualizer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -371,6 +373,97 @@ fun AudioSettingsSubScreen(
                         onCheckedChange = onFadeOnPauseChange,
                         testTag = "audio_fade_pause_switch",
                     )
+                    AnimatedVisibility(visible = audioSettings.fadeOnPauseEnabled) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, bottom = 14.dp, top = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.audio_fade_duration_label),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = if (audioSettings.fadeOnPauseDurationMs == 0) {
+                                        stringResource(R.string.audio_fade_duration_instant)
+                                    } else {
+                                        stringResource(
+                                            R.string.audio_fade_duration_ms,
+                                            audioSettings.fadeOnPauseDurationMs,
+                                        )
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+
+                            Slider(
+                                value = audioSettings.fadeOnPauseDurationMs.toFloat(),
+                                onValueChange = { raw ->
+                                    val snapped = ((raw / 20f).roundToInt() * 20).coerceIn(
+                                        0,
+                                        com.example.model.MAX_FADE_PAUSE_MS,
+                                    )
+                                    onFadeOnPauseDurationChange(snapped)
+                                },
+                                valueRange = 0f..com.example.model.MAX_FADE_PAUSE_MS.toFloat(),
+                                steps = (com.example.model.MAX_FADE_PAUSE_MS / 20) - 1,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("audio_fade_duration_slider"),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = MaterialTheme.colorScheme.primary,
+                                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                                    inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant,
+                                ),
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                listOf(0, 80, 200, 400, 800).forEach { ms ->
+                                    val selected = audioSettings.fadeOnPauseDurationMs == ms
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable { onFadeOnPauseDurationChange(ms) }
+                                            .testTag("audio_fade_preset_${ms}"),
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerHigh
+                                        },
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = if (ms == 0) "Off" else "${ms}ms",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme.onPrimary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

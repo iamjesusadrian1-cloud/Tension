@@ -232,6 +232,7 @@ fun SongListScreen(
                         itemsIndexed(
                             items = tracks,
                             key = { _, track -> track.contentUri },
+                            contentType = { _, _ -> "song_row" },
                         ) { _, track ->
                             val isCurrent = track.contentUri == currentPlayingUri
                             SongListItem(

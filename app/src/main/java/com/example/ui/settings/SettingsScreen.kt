@@ -110,6 +110,7 @@ fun SettingsScreen(
     onVolumeNormalizationChange: (Boolean) -> Unit,
     onSkipSilenceChange: (Boolean) -> Unit,
     onFadeOnPauseChange: (Boolean) -> Unit,
+    onFadeOnPauseDurationChange: (Int) -> Unit,
     onOpenEqualizer: () -> Unit,
     onUnhideTrack: (String) -> Unit,
     onUnhideAllTracks: () -> Unit,
@@ -252,6 +253,7 @@ fun SettingsScreen(
                                 onVolumeNormalizationChange = onVolumeNormalizationChange,
                                 onSkipSilenceChange = onSkipSilenceChange,
                                 onFadeOnPauseChange = onFadeOnPauseChange,
+                                onFadeOnPauseDurationChange = onFadeOnPauseDurationChange,
                                 onOpenEqualizer = onOpenEqualizer,
                             )
                         }

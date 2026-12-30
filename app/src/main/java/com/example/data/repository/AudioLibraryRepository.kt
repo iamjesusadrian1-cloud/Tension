@@ -335,25 +335,46 @@ class AudioLibraryRepository(private val context: Context) {
         track: AudioTrack,
         newTitle: String,
         newArtist: String?,
+        newArtworkUri: Uri? = null,
+        preparedArtworkJpeg: ByteArray? = null,
+        cachedLocalArtworkUri: String? = null,
     ): com.example.data.lyrics.AudioMetadataWriteResult = withContext(Dispatchers.IO) {
-        val cleanTitle = newTitle.trim()
-        if (cleanTitle.isEmpty()) {
-            return@withContext com.example.data.lyrics.AudioMetadataWriteResult.SavedAppOnly
-        }
+        val cleanTitle = newTitle.trim().ifEmpty { track.title }
         val cleanArtist = newArtist?.trim()?.takeIf { it.isNotEmpty() }
+
+        val artworkJpeg = preparedArtworkJpeg ?: newArtworkUri?.let { pickerUri ->
+            com.example.data.lyrics.AudioTagMetadataWriter.prepareCoverArtJpeg(context, pickerUri)
+        }
+        val localArtworkUri = cachedLocalArtworkUri ?: artworkJpeg?.let { bytes ->
+            com.example.data.lyrics.AudioTagMetadataWriter.saveCustomArtworkLocally(
+                context = context,
+                trackContentUri = track.contentUri,
+                jpegBytes = bytes,
+            )
+        }
+
         val existing = trackOverrideDao.getOverride(track.contentUri)
         trackOverrideDao.upsertOverride(
             (existing ?: track.toInitialOverride()).copy(
                 customTitle = cleanTitle,
                 customArtist = cleanArtist ?: existing?.customArtist,
+                customAlbumArtUri = localArtworkUri ?: existing?.customAlbumArtUri,
             ),
         )
-        com.example.data.lyrics.AudioTagMetadataWriter.writeTitleAndArtist(
+
+        val result = com.example.data.lyrics.AudioTagMetadataWriter.writeTitleAndArtist(
             context = context,
             track = track,
             newTitle = cleanTitle,
             newArtist = cleanArtist,
+            newArtworkJpeg = artworkJpeg,
+            localArtworkUri = localArtworkUri,
         )
+
+        if (result is com.example.data.lyrics.AudioMetadataWriteResult.EmbeddedInMp3) {
+            runCatching { refreshMediaStore() }
+        }
+        result
     }
 
     suspend fun moveTrackToTrash(track: AudioTrack) = withContext(Dispatchers.IO) {
@@ -1071,6 +1092,7 @@ class AudioLibraryRepository(private val context: Context) {
         return copy(
             title = ov.customTitle?.takeIf { it.isNotBlank() } ?: title,
             artist = ov.customArtist?.takeIf { it.isNotBlank() } ?: artist,
+            albumArtUri = ov.customAlbumArtUri?.takeIf { it.isNotBlank() } ?: albumArtUri,
         )
     }
 
@@ -1093,7 +1115,7 @@ class AudioLibraryRepository(private val context: Context) {
             artist = customArtist ?: artist,
             album = album,
             durationMs = durationMs,
-            albumArtUri = albumArtUri,
+            albumArtUri = customAlbumArtUri?.takeIf { it.isNotBlank() } ?: albumArtUri,
         )
     }
 

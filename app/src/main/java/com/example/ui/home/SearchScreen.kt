@@ -206,7 +206,11 @@ fun SearchTabContent(
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(selectedAlbum.tracks, key = { it.contentUri }) { track ->
+                items(
+                    items = selectedAlbum.tracks,
+                    key = { it.contentUri },
+                    contentType = { "search_album_track" },
+                ) { track ->
                     val isCurrent = track.contentUri == playbackState.currentTrack?.contentUri
                     SongListItem(
                         track = track,
@@ -313,7 +317,11 @@ fun SearchTabContent(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        itemsIndexed(albums, key = { _, album -> album.name }) { index, album ->
+                        itemsIndexed(
+                            items = albums,
+                            key = { _, album -> album.name },
+                            contentType = { _, _ -> "search_album_tile" },
+                        ) { index, album ->
                             val cardColor = SearchAlbumCardPalette[index % SearchAlbumCardPalette.size]
                             SearchAlbumGridCard(
                                 album = album,
@@ -481,7 +489,11 @@ fun SearchTabContent(
                                     )
                                 }
 
-                                items(searchHistory, key = { "history_$it" }) { itemQuery ->
+                                items(
+                                    items = searchHistory,
+                                    key = { "history_$it" },
+                                    contentType = { "search_history_item" },
+                                ) { itemQuery ->
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -551,7 +563,11 @@ fun SearchTabContent(
                                 )
                             }
 
-                            items(recommendedTracks.take(4), key = { "rec_${it.contentUri}" }) { track ->
+                            items(
+                                items = recommendedTracks.take(4),
+                                key = { "rec_${it.contentUri}" },
+                                contentType = { "search_rec_track" },
+                            ) { track ->
                                 val isCurrent = track.contentUri == playbackState.currentTrack?.contentUri
                                 SongListItem(
                                     track = track,
@@ -613,7 +629,11 @@ fun SearchTabContent(
                             ),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            items(matchingTracks, key = { it.contentUri }) { track ->
+                            items(
+                                items = matchingTracks,
+                                key = { it.contentUri },
+                                contentType = { "search_track_row" },
+                            ) { track ->
                                 val isCurrent = track.contentUri == playbackState.currentTrack?.contentUri
                                 SongListItem(
                                     track = track,
@@ -927,7 +947,11 @@ fun SearchScreen(
                             ),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            items(matchingTracks, key = { it.contentUri }) { track ->
+                            items(
+                                items = matchingTracks,
+                                key = { it.contentUri },
+                                contentType = { "search_track_row" },
+                            ) { track ->
                                 val isCurrent = track.contentUri == playbackState.currentTrack?.contentUri
                                 SongListItem(
                                     track = track,

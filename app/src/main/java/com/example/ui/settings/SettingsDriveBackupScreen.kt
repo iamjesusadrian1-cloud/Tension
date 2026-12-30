@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -47,6 +49,8 @@ import java.util.Date
 import java.util.Locale
 
 private const val GOOGLE_DRIVE_PACKAGE = "com.google.android.apps.docs"
+private const val GMAIL_PACKAGE = "com.google.android.gm"
+private const val DRIVE_BETA_REQUEST_EMAIL = "i.am.jesus.adrian.1@gmail.com"
 
 @Composable
 fun DriveBackupSubScreen(
@@ -228,6 +232,100 @@ fun DriveBackupSubScreen(
                         )
                         Spacer(modifier = Modifier.size(8.dp))
                         Text(stringResource(R.string.backup_action_restore_zip))
+                    }
+                }
+            }
+        }
+
+        // Small beta testing note with direct Gmail link
+        item {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("drive_beta_note_card"),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                border = BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                ),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .size(18.dp),
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.drive_beta_title),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(R.string.drive_beta_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            val subject = context.getString(R.string.drive_beta_email_subject)
+                            val body = context.getString(R.string.drive_beta_email_body)
+                            val mailUri = Uri.parse(
+                                "mailto:$DRIVE_BETA_REQUEST_EMAIL" +
+                                    "?subject=${Uri.encode(subject)}" +
+                                    "&body=${Uri.encode(body)}",
+                            )
+                            val mailIntent = Intent(Intent.ACTION_SENDTO, mailUri).apply {
+                                putExtra(Intent.EXTRA_EMAIL, arrayOf(DRIVE_BETA_REQUEST_EMAIL))
+                                putExtra(Intent.EXTRA_SUBJECT, subject)
+                                putExtra(Intent.EXTRA_TEXT, body)
+                            }
+                            val launchedGmail = runCatching {
+                                context.startActivity(Intent(mailIntent).setPackage(GMAIL_PACKAGE))
+                            }.isSuccess
+                            if (!launchedGmail) {
+                                val launchedAny = runCatching {
+                                    context.startActivity(mailIntent)
+                                }.isSuccess
+                                if (!launchedAny) {
+                                    onShowMessage(context.getString(R.string.drive_beta_no_mail_app))
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("drive_beta_gmail_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Email,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text(stringResource(R.string.drive_beta_button))
                     }
                 }
             }

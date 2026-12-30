@@ -393,17 +393,9 @@ data class SmartMixRecommendation(
     val avoidedVocalClash: Boolean,
     val outroEnergy: Float,
     val introEnergy: Float,
-    val isOnlineAi: Boolean = false,
     val tempoSyncLabel: String = "",
     val strategyLabel: String = "",
 )
-
-sealed interface OnlineAutoMixUiState {
-    data object Idle : OnlineAutoMixUiState
-    data object Loading : OnlineAutoMixUiState
-    data class Success(val recommendation: SmartMixRecommendation) : OnlineAutoMixUiState
-    data class Error(val message: String) : OnlineAutoMixUiState
-}
 
 data class EditTransitionSession(
     val trackA: AudioTrack,
@@ -412,7 +404,6 @@ data class EditTransitionSession(
     val analysisB: TrackAnalysis? = null,
     val config: TransitionConfig = TransitionConfig.defaultFor(trackA.contentUri, trackB.contentUri),
     val smartRecommendation: SmartMixRecommendation? = null,
-    val onlineAiState: OnlineAutoMixUiState = OnlineAutoMixUiState.Idle,
     val isLoading: Boolean = true,
 )
 

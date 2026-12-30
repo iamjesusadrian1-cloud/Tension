@@ -64,6 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -86,13 +87,17 @@ import androidx.media3.common.Player
 import com.example.R
 import com.example.model.AudioTrack
 import com.example.playback.PlaybackUiState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.TrackArtwork
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.roundToInt
 
 @Composable
 fun QueueOverlay(
     expansionProgress: Float,
     playbackState: PlaybackUiState,
+    positionMsFlow: StateFlow<Long> = remember { MutableStateFlow(playbackState.positionMs) },
     knownLyricsUris: Set<String>,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
@@ -113,11 +118,6 @@ fun QueueOverlay(
 
     val listState = rememberLazyListState()
     val track = playbackState.currentTrack
-    val progressFraction = if (playbackState.durationMs > 0L) {
-        (playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
 
     LaunchedEffect(clampedProgress > 0.9f) {
         if (clampedProgress > 0.9f && playbackState.currentQueueIndex in playbackState.queue.indices) {
@@ -245,88 +245,11 @@ fun QueueOverlay(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    var isScrubbing by remember { mutableStateOf(false) }
-                    var scrubFraction by remember { mutableFloatStateOf(0f) }
-                    val displayedFraction = if (isScrubbing) scrubFraction else progressFraction
-                    val durationMs = playbackState.durationMs
-                    val latestDurationMs by rememberUpdatedState(durationMs)
-
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(28.dp)
-                            .pointerInput(Unit) {
-                                detectTapGestures { offset ->
-                                    if (latestDurationMs > 0L && size.width > 0) {
-                                        val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                        onSeekTo((fraction * latestDurationMs).toLong())
-                                    }
-                                }
-                            }
-                            .pointerInput(Unit) {
-                                detectHorizontalDragGestures(
-                                    onDragStart = { startOffset ->
-                                        if (latestDurationMs > 0L && size.width > 0) {
-                                            isScrubbing = true
-                                            scrubFraction = (startOffset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                        }
-                                    },
-                                    onHorizontalDrag = { change, _ ->
-                                        change.consume()
-                                        if (latestDurationMs > 0L && size.width > 0) {
-                                            scrubFraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                        }
-                                    },
-                                    onDragEnd = {
-                                        if (isScrubbing && latestDurationMs > 0L) {
-                                            onSeekTo((scrubFraction * latestDurationMs).toLong())
-                                        }
-                                        isScrubbing = false
-                                    },
-                                    onDragCancel = {
-                                        isScrubbing = false
-                                    },
-                                )
-                            }
-                            .testTag("queue_mini_seekbar"),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        val thumbDiameter = if (isScrubbing) 16.dp else 13.dp
-                        val thumbPx = with(LocalDensity.current) { thumbDiameter.toPx() }
-                        val maxOffsetPx = (constraints.maxWidth.toFloat() - thumbPx).coerceAtLeast(0f)
-                        val thumbOffsetX = (displayedFraction * maxOffsetPx).roundToInt()
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.outlineVariant),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .fillMaxWidth(displayedFraction)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary),
-                            )
-                        }
-
-                        Surface(
-                            modifier = Modifier
-                                .offset { IntOffset(thumbOffsetX, 0) }
-                                .size(thumbDiameter)
-                                .testTag("queue_mini_seek_thumb"),
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary,
-                            shadowElevation = 3.dp,
-                            border = BorderStroke(
-                                width = 1.5.dp,
-                                color = MaterialTheme.colorScheme.background,
-                            ),
-                            content = {},
-                        )
-                    }
+                    QueueMiniSeekBar(
+                        positionMsFlow = positionMsFlow,
+                        durationMs = playbackState.durationMs,
+                        onSeekTo = onSeekTo,
+                    )
                 }
 
                 IconButton(
@@ -450,6 +373,7 @@ fun QueueOverlay(
                                 itemsIndexed(
                                     items = playbackState.queue,
                                     key = { idx, _ -> uniqueKeys.getOrElse(idx) { idx.toString() } },
+                                    contentType = { _, _ -> "queue_track_row" },
                                 ) { index, item ->
                                     val isCurrent = index == playbackState.currentQueueIndex
                                     val hasLyrics = item.contentUri in knownLyricsUris
@@ -731,47 +655,50 @@ private fun QueueTrackRow(
 
 @Composable
 private fun PlayingEqualizerBars(isPlaying: Boolean) {
-    val barHeights = if (isPlaying) {
+    val staticHeights = remember { listOf(0.35f, 0.55f, 0.4f, 0.3f) }
+    val originBottom = remember { TransformOrigin(0.5f, 1f) }
+    val animatedStates = if (isPlaying) {
         val infiniteTransition = rememberInfiniteTransition(label = "queue_eq_bars")
-        val b1 by infiniteTransition.animateFloat(
-            initialValue = 0.35f,
-            targetValue = 1.0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(420, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
+        listOf(
+            infiniteTransition.animateFloat(
+                initialValue = 0.35f,
+                targetValue = 1.0f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(420, easing = LinearEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "bar1",
             ),
-            label = "bar1",
-        )
-        val b2 by infiniteTransition.animateFloat(
-            initialValue = 0.9f,
-            targetValue = 0.3f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(360, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
+            infiniteTransition.animateFloat(
+                initialValue = 0.9f,
+                targetValue = 0.3f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(360, easing = LinearEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "bar2",
             ),
-            label = "bar2",
-        )
-        val b3 by infiniteTransition.animateFloat(
-            initialValue = 0.45f,
-            targetValue = 1.0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(500, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
+            infiniteTransition.animateFloat(
+                initialValue = 0.45f,
+                targetValue = 1.0f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(500, easing = LinearEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "bar3",
             ),
-            label = "bar3",
-        )
-        val b4 by infiniteTransition.animateFloat(
-            initialValue = 0.75f,
-            targetValue = 0.28f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(390, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
+            infiniteTransition.animateFloat(
+                initialValue = 0.75f,
+                targetValue = 0.28f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(390, easing = LinearEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "bar4",
             ),
-            label = "bar4",
         )
-        listOf(b1, b2, b3, b4)
     } else {
-        listOf(0.35f, 0.55f, 0.4f, 0.3f)
+        null
     }
 
     Row(
@@ -779,11 +706,17 @@ private fun PlayingEqualizerBars(isPlaying: Boolean) {
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier.height(18.dp),
     ) {
-        barHeights.forEach { fraction ->
+        for (i in 0 until 4) {
+            val animState = animatedStates?.get(i)
+            val restHeight = staticHeights[i]
             Box(
                 modifier = Modifier
                     .width(4.dp)
-                    .fillMaxHeight(fraction.coerceIn(0.22f, 1f))
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        scaleY = (animState?.value ?: restHeight).coerceIn(0.22f, 1f)
+                        transformOrigin = originBottom
+                    }
                     .clip(CircleShape)
                     .background(Color.White),
             )
@@ -841,3 +774,99 @@ private fun QueueModePillButton(
         }
     }
 }
+
+@Composable
+private fun QueueMiniSeekBar(
+    positionMsFlow: StateFlow<Long>,
+    durationMs: Long,
+    onSeekTo: (Long) -> Unit,
+) {
+    val positionMs by positionMsFlow.collectAsStateWithLifecycle()
+    val progressFraction = if (durationMs > 0L) {
+        (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubFraction by remember { mutableFloatStateOf(0f) }
+    val displayedFraction = if (isScrubbing) scrubFraction else progressFraction
+    val latestDurationMs by rememberUpdatedState(durationMs)
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    if (latestDurationMs > 0L && size.width > 0) {
+                        val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        onSeekTo((fraction * latestDurationMs).toLong())
+                    }
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { startOffset ->
+                        if (latestDurationMs > 0L && size.width > 0) {
+                            isScrubbing = true
+                            scrubFraction = (startOffset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        }
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        if (latestDurationMs > 0L && size.width > 0) {
+                            scrubFraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        }
+                    },
+                    onDragEnd = {
+                        if (isScrubbing && latestDurationMs > 0L) {
+                            onSeekTo((scrubFraction * latestDurationMs).toLong())
+                        }
+                        isScrubbing = false
+                    },
+                    onDragCancel = {
+                        isScrubbing = false
+                    },
+                )
+            }
+            .testTag("queue_mini_seekbar"),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val thumbDiameter = if (isScrubbing) 16.dp else 13.dp
+        val thumbPx = with(LocalDensity.current) { thumbDiameter.toPx() }
+        val maxOffsetPx = (constraints.maxWidth.toFloat() - thumbPx).coerceAtLeast(0f)
+        val thumbOffsetX = (displayedFraction * maxOffsetPx).roundToInt()
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(displayedFraction)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+        }
+
+        Surface(
+            modifier = Modifier
+                .offset { IntOffset(thumbOffsetX, 0) }
+                .size(thumbDiameter)
+                .testTag("queue_mini_seek_thumb"),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primary,
+            shadowElevation = 3.dp,
+            border = BorderStroke(
+                width = 1.5.dp,
+                color = MaterialTheme.colorScheme.background,
+            ),
+            content = {},
+        )
+    }
+}
+

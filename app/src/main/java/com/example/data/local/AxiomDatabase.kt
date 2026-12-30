@@ -24,7 +24,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TransitionConfigEntity::class,
         TrackAnalysisEntity::class,
     ],
-    version = 20,
+    version = 22,
     exportSchema = false,
 )
 abstract class AxiomDatabase : RoomDatabase() {
@@ -344,6 +344,18 @@ abstract class AxiomDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_20_21 = object : Migration(20, 21) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE track_overrides ADD COLUMN customAlbumArtUri TEXT")
+            }
+        }
+
+        private val MIGRATION_21_22 = object : Migration(21, 22) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_preferences ADD COLUMN fadeOnPauseDurationMs INTEGER NOT NULL DEFAULT 80")
+            }
+        }
+
         fun getInstance(context: Context): AxiomDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -371,6 +383,8 @@ abstract class AxiomDatabase : RoomDatabase() {
                         MIGRATION_17_18,
                         MIGRATION_18_19,
                         MIGRATION_19_20,
+                        MIGRATION_20_21,
+                        MIGRATION_21_22,
                     )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)

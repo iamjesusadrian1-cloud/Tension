@@ -90,20 +90,29 @@ object AudioTagLyricsWriter {
         uri: Uri,
         stagedFile: File,
     ): AudioLyricsWriteResult {
+        val totalSize = stagedFile.length()
+        if (totalSize <= 0L) {
+            return AudioLyricsWriteResult.Error("El archivo temporal generado está vacío")
+        }
+
         if (uri.scheme == "file") {
             val path = uri.path ?: return AudioLyricsWriteResult.SavedAppOnly
             val target = File(path)
-            if (!target.exists() || !target.canWrite()) {
+            if (!target.exists()) {
                 return AudioLyricsWriteResult.SavedAppOnly
             }
-            FileInputStream(stagedFile).use { input ->
-                FileOutputStream(target, false).use { output ->
-                    input.copyTo(output, bufferSize = 64 * 1024)
-                    output.fd.sync()
+            if (target.canWrite()) {
+                val copied = writeStagedToFile(stagedFile, target)
+                if (copied != totalSize) {
+                    return AudioLyricsWriteResult.Error("No se pudieron escribir todos los bytes del archivo")
                 }
+                MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf("audio/mpeg"), null)
+                return AudioLyricsWriteResult.EmbeddedInMp3
             }
-            MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), null, null)
-            return AudioLyricsWriteResult.EmbeddedInMp3
+            // Scoped storage fallback: resolve file:// path to its MediaStore URI so we can request write access.
+            val mediaUri = resolveMediaStoreUriFromPath(context, target.absolutePath)
+                ?: return AudioLyricsWriteResult.SavedAppOnly
+            return commitTempFileToUri(context, mediaUri, stagedFile)
         }
 
         val pfd = try {
@@ -115,34 +124,165 @@ object AudioTagLyricsWriter {
             } else {
                 AudioLyricsWriteResult.SavedAppOnly
             }
-        } ?: return AudioLyricsWriteResult.SavedAppOnly
+        } catch (_: IllegalArgumentException) {
+            null
+        } catch (_: java.io.IOException) {
+            null
+        }
 
-        pfd.use { descriptor ->
-            FileOutputStream(descriptor.fileDescriptor).use { out ->
-                val outChannel = out.channel
-                FileInputStream(stagedFile).use { input ->
-                    val inChannel = input.channel
-                    val totalSize = stagedFile.length()
-                    outChannel.position(0L)
-                    var transferred = 0L
-                    while (transferred < totalSize) {
-                        val count = inChannel.transferTo(transferred, totalSize - transferred, outChannel)
-                        if (count <= 0L) break
-                        transferred += count
+        var wroteFully = false
+        if (pfd != null) {
+            try {
+                pfd.use { descriptor ->
+                    FileOutputStream(descriptor.fileDescriptor).use { out ->
+                        val outChannel = out.channel
+                        outChannel.position(0L)
+                        var written = 0L
+                        FileInputStream(stagedFile).use { input ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read <= 0) break
+                                out.write(buffer, 0, read)
+                                written += read.toLong()
+                            }
+                        }
+                        out.flush()
+                        runCatching { outChannel.truncate(written) }
+                        runCatching { out.fd.sync() }
+                        wroteFully = (written == totalSize)
                     }
-                    outChannel.truncate(totalSize)
-                    outChannel.force(true)
                 }
+            } catch (sec: SecurityException) {
+                val sender = extractPermissionSender(context, uri, sec)
+                return if (sender != null) {
+                    AudioLyricsWriteResult.NeedsWritePermission(sender)
+                } else {
+                    AudioLyricsWriteResult.SavedAppOnly
+                }
+            } catch (_: java.io.IOException) {
+                wroteFully = false
             }
+        }
+
+        if (!wroteFully) {
+            // Fallback to openOutputStream("wt") on providers/FUSE implementations that reject "rw" fd writes.
+            try {
+                context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                    var written = 0L
+                    FileInputStream(stagedFile).use { input ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            out.write(buffer, 0, read)
+                            written += read.toLong()
+                        }
+                    }
+                    out.flush()
+                    wroteFully = (written == totalSize)
+                }
+            } catch (sec: SecurityException) {
+                val sender = extractPermissionSender(context, uri, sec)
+                return if (sender != null) {
+                    AudioLyricsWriteResult.NeedsWritePermission(sender)
+                } else {
+                    AudioLyricsWriteResult.SavedAppOnly
+                }
+            } catch (t: Throwable) {
+                return AudioLyricsWriteResult.Error(t.message ?: "No se pudo escribir en el archivo de audio")
+            }
+        }
+
+        if (!wroteFully) {
+            return AudioLyricsWriteResult.Error("No se pudo guardar el cambio completo en el archivo MP3")
         }
 
         runCatching {
             context.contentResolver.notifyChange(uri, null)
-            queryLegacyFilePath(context, uri)?.let { path ->
-                MediaScannerConnection.scanFile(context, arrayOf(path), null, null)
+            resolveFilesystemPath(context, uri)?.let { path ->
+                MediaScannerConnection.scanFile(context, arrayOf(path), arrayOf("audio/mpeg"), null)
             }
         }
         return AudioLyricsWriteResult.EmbeddedInMp3
+    }
+
+    private fun writeStagedToFile(stagedFile: File, target: File): Long {
+        var written = 0L
+        FileInputStream(stagedFile).use { input ->
+            FileOutputStream(target, false).use { output ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    output.write(buffer, 0, read)
+                    written += read.toLong()
+                }
+                output.flush()
+                runCatching { output.channel.truncate(written) }
+                runCatching { output.fd.sync() }
+            }
+        }
+        return written
+    }
+
+    @Suppress("DEPRECATION")
+    internal fun resolveMediaStoreUriFromPath(context: Context, absolutePath: String): Uri? {
+        return runCatching {
+            val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            context.contentResolver.query(
+                collection,
+                arrayOf(MediaStore.Audio.Media._ID),
+                "${MediaStore.Audio.Media.DATA} = ?",
+                arrayOf(absolutePath),
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID))
+                    android.content.ContentUris.withAppendedId(collection, id)
+                } else {
+                    null
+                }
+            }
+        }.getOrNull()
+    }
+
+    internal fun resolveFilesystemPath(context: Context, uri: Uri): String? {
+        if (uri.scheme == "file") return uri.path
+        val direct = queryLegacyFilePath(context, uri)
+        if (!direct.isNullOrBlank()) return direct
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                context.contentResolver.query(
+                    uri,
+                    arrayOf(
+                        MediaStore.Audio.Media.RELATIVE_PATH,
+                        MediaStore.Audio.Media.DISPLAY_NAME,
+                    ),
+                    null,
+                    null,
+                    null,
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val relIdx = cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
+                        val nameIdx = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+                        val rel = if (relIdx >= 0) cursor.getString(relIdx).orEmpty() else ""
+                        val name = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty() else ""
+                        if (name.isNotBlank()) {
+                            val root = android.os.Environment.getExternalStorageDirectory()
+                            val candidate = File(root, if (rel.isNotBlank()) "$rel$name" else name)
+                            if (candidate.exists()) candidate.absolutePath else null
+                        } else {
+                            null
+                        }
+                    } else {
+                        null
+                    }
+                }
+            } else {
+                null
+            }
+        }.getOrNull()
     }
 
     internal fun extractPermissionSender(

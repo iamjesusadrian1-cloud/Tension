@@ -34,7 +34,6 @@ import com.example.model.LibraryStats
 import com.example.model.LiveTransitionUiState
 import com.example.model.LyricsSyncStyle
 import com.example.model.NotificationSettingsState
-import com.example.model.OnlineAutoMixUiState
 import com.example.model.SleepTimerState
 import com.example.model.SongSortOrder
 import com.example.model.TrackAnalysis
@@ -48,7 +47,6 @@ import com.example.platform.PlatformDetector
 import com.example.playback.AutoMixTransitionEngine
 import com.example.playback.AxiomPlaybackService
 import com.example.playback.DspEngineType
-import com.example.playback.OnlineAutoMixAiPlanner
 import com.example.playback.PlaybackController
 import com.example.playback.PlaybackRuntime
 import com.example.playback.PlaybackUiState
@@ -217,7 +215,6 @@ data class HomeUiState(
     val audioSettings: AudioSettingsState = AudioSettingsState(),
     val notificationSettings: NotificationSettingsState = NotificationSettingsState(),
     val sleepTimer: SleepTimerState = SleepTimerState(),
-    val powerSavingModeEnabled: Boolean = false,
     val driveBackup: DriveBackupState = DriveBackupState(),
     val dspEngineType: DspEngineType = DspEngineType.STANDBY,
     val playback: PlaybackUiState = PlaybackUiState(),
@@ -251,7 +248,6 @@ private data class LocalUiFilterState(
     val hasAudioPermission: Boolean = false,
     val selectedPlaylistId: Long? = null,
     val selectedArtistName: String? = null,
-    val powerSavingModeEnabled: Boolean = false,
     val customAppHeaderName: String = "",
     val recommendationSeed: Long = System.currentTimeMillis(),
     val onboardingCompleted: Boolean = false,
@@ -272,7 +268,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val _editTransitionSession = MutableStateFlow<EditTransitionSession?>(null)
     val editTransitionSession: StateFlow<EditTransitionSession?> = _editTransitionSession
     private var transitionLoadJob: Job? = null
-    private var onlineAiTransitionJob: Job? = null
 
     val allTrackAnalyses: StateFlow<Map<String, TrackAnalysis>> = repository.observeAllTrackAnalyses()
         .stateIn(
@@ -320,7 +315,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             platformInfo = initialPlatformInfo,
             searchHistory = loadSearchHistory(),
             hasAudioPermission = initialHasAudioPermission,
-            powerSavingModeEnabled = powerPrefs.getBoolean("power_saving_mode", false),
             customAppHeaderName = powerPrefs.getString("custom_app_header_name", "").orEmpty(),
             onboardingCompleted = powerPrefs.getBoolean("onboarding_completed", false),
             userDisplayName = powerPrefs.getString("user_display_name", "").orEmpty(),
@@ -330,8 +324,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     private val selectedPlaylistTracksFlow = localFilterState
-        .flatMapLatest { filter ->
-            val id = filter.selectedPlaylistId
+        .map { it.selectedPlaylistId }
+        .distinctUntilChanged()
+        .flatMapLatest { id ->
             if (id != null) repository.observePlaylistTracks(id) else flowOf(emptyList())
         }
 
@@ -373,22 +368,21 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val trashTracks: List<TrashTrackItem>,
         val sleepTimer: SleepTimerState,
         val driveProgress: DriveLiveProgress,
-        val artistAvatars: Map<String, ByteArray>,
     )
+
+    private val artistAvatarsFlow = repository.observeAllArtistAvatars()
 
     private val secondarySettingsFlow = combine(
         repository.hiddenTracks,
         repository.trashTracks,
         PlaybackRuntime.sleepTimerState,
         driveLiveStatus,
-        repository.observeAllArtistAvatars(),
-    ) { hidden, trash, sleepTimer, driveProgress, artistAvatars ->
+    ) { hidden, trash, sleepTimer, driveProgress ->
         SecondarySettingsData(
             hiddenTracks = hidden,
             trashTracks = trash,
             sleepTimer = sleepTimer,
             driveProgress = driveProgress,
-            artistAvatars = artistAvatars,
         )
     }
 
@@ -454,50 +448,41 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-    val uiState: StateFlow<HomeUiState> = combine(
-        localFilterState,
+    /**
+     * Real-time playback stream (includes positionMs ticks) intended ONLY for isolated player,
+     * lyrics, queue, and lyrics-editor scopes so ticks never recompose the library or root shell.
+     */
+    val livePlaybackState: StateFlow<PlaybackUiState> = PlaybackRuntime.playbackState
+
+    /**
+     * Isolated position-only stream so progress sliders and lyric highlights can update
+     * without recomposing InteractivePlayerHost, MiniPlayer, PlayerScreen, or QueueOverlay.
+     */
+    val playbackPositionMs: StateFlow<Long> = PlaybackRuntime.playbackState
+        .map { it.positionMs }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = 0L,
+        )
+
+    private val structuralPlaybackFlow = PlaybackRuntime.playbackState
+        .map { it.copy(positionMs = 0L) }
+        .distinctUntilChanged()
+
+    private data class BaseCatalogData(
+        val tracks: List<AudioTrack>,
+        val tracksByUri: Map<String, AudioTrack>,
+        val artists: List<ArtistGroup>,
+        val albums: List<AlbumGroup>,
+    )
+
+    private val baseCatalogFlow = combine(
         repository.allTracks,
-        repository.playlists,
-        selectedPlaylistTracksFlow,
-        userPersistedDataFlow,
-        PlaybackRuntime.playbackState,
-        currentTrackLyricsFlow,
-        repository.isInitialLibraryLoading,
-    ) { values ->
-        val filter = values[0] as LocalUiFilterState
-        @Suppress("UNCHECKED_CAST")
-        val tracks = values[1] as List<AudioTrack>
-        @Suppress("UNCHECKED_CAST")
-        val playlists = values[2] as List<PlaylistSummary>
-        @Suppress("UNCHECKED_CAST")
-        val playlistTracks = values[3] as List<AudioTrack>
-        val persisted = values[4] as PersistedData
-        val prefs = persisted.prefs
-        val statsList = persisted.stats
-        val favoriteUris = persisted.favoriteUris
-        val equalizerState = persisted.equalizerEntity.toModel()
-        val dspType = persisted.dspEngineType
-        val playback = values[5] as PlaybackUiState
-        val currentTrackLyrics = values[6] as TrackLyricsData
-        val isInitialLibraryLoading = values[7] as Boolean
-
-        val statsByUri = statsList.associateBy { it.contentUri }
-        val sortOrder = runCatching { SongSortOrder.valueOf(prefs.sortOrder) }
-            .getOrDefault(SongSortOrder.ALPHABETICAL_AZ)
-        val sortedTracks = sortTracks(tracks, sortOrder, statsByUri)
-
-        val query = filter.searchQuery.trim()
-        val filtered = if (query.isEmpty()) {
-            sortedTracks
-        } else {
-            sortedTracks.filter {
-                it.title.contains(query, ignoreCase = true) ||
-                    it.artist.contains(query, ignoreCase = true) ||
-                    it.album.contains(query, ignoreCase = true)
-            }
-        }
-
-        val artistAvatars = persisted.secondary.artistAvatars
+        artistAvatarsFlow,
+    ) { tracks, artistAvatars ->
+        val tracksByUri = tracks.associateBy { it.contentUri }
         val artists = tracks
             .groupBy { it.artist }
             .map { (artist, groupTracks) ->
@@ -530,8 +515,47 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             }
             .sortedBy { it.name.lowercase() }
 
-        val tracksByUri = tracks.associateBy { it.contentUri }
-        val favoriteTracks = favoriteUris.mapNotNull { tracksByUri[it] }
+        BaseCatalogData(
+            tracks = tracks,
+            tracksByUri = tracksByUri,
+            artists = artists,
+            albums = albums,
+        )
+    }.flowOn(Dispatchers.Default)
+
+    private data class DerivedLibraryData(
+        val catalog: BaseCatalogData,
+        val statsByUri: Map<String, TrackStatsEntity>,
+        val sortOrder: SongSortOrder,
+        val sortedTracks: List<AudioTrack>,
+        val favoriteTracks: List<AudioTrack>,
+        val recentTracks: List<AudioTrack>,
+        val mostPlayedTracks: List<AudioTrack>,
+        val recommendedTracks: List<AudioTrack>,
+        val libraryStats: LibraryStats,
+    )
+
+    private val sortOrderFlow = repository.userPreferences
+        .map { prefs ->
+            runCatching { SongSortOrder.valueOf(prefs.sortOrder) }
+                .getOrDefault(SongSortOrder.ALPHABETICAL_AZ)
+        }
+        .distinctUntilChanged()
+
+    private val recommendationSeedFlow = localFilterState
+        .map { it.recommendationSeed }
+        .distinctUntilChanged()
+
+    private val derivedLibraryFlow = combine(
+        baseCatalogFlow,
+        repository.trackStats,
+        repository.favoriteUris,
+        sortOrderFlow,
+        recommendationSeedFlow,
+    ) { catalog, statsList, favoriteUris, sortOrder, seed ->
+        val statsByUri = statsList.associateBy { it.contentUri }
+        val sortedTracks = sortTracks(catalog.tracks, sortOrder, statsByUri)
+        val favoriteTracks = favoriteUris.mapNotNull { catalog.tracksByUri[it] }
         val recentTracks = statsList
             .asSequence()
             .filter { it.playCount > 0 || it.lastPlayedAtMs > 0L }
@@ -540,7 +564,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     .thenByDescending { it.listenedMs }
                     .thenByDescending { it.playCount },
             )
-            .mapNotNull { tracksByUri[it.contentUri] }
+            .mapNotNull { catalog.tracksByUri[it.contentUri] }
             .take(100)
             .toList()
         val mostPlayedTracks = statsList
@@ -550,16 +574,75 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 compareByDescending<TrackStatsEntity> { it.playCount }
                     .thenByDescending { it.listenedMs },
             )
-            .mapNotNull { tracksByUri[it.contentUri] }
+            .mapNotNull { catalog.tracksByUri[it.contentUri] }
             .take(100)
             .toList()
         val recommendedTracks = computeRecommendedTracks(
-            tracks = tracks,
+            tracks = catalog.tracks,
             statsByUri = statsByUri,
-            seed = filter.recommendationSeed,
+            seed = seed,
         )
+        val libraryStats = computeLibraryStats(catalog.tracks, statsList)
 
-        val libraryStats = computeLibraryStats(tracks, statsList)
+        DerivedLibraryData(
+            catalog = catalog,
+            statsByUri = statsByUri,
+            sortOrder = sortOrder,
+            sortedTracks = sortedTracks,
+            favoriteTracks = favoriteTracks,
+            recentTracks = recentTracks,
+            mostPlayedTracks = mostPlayedTracks,
+            recommendedTracks = recommendedTracks,
+            libraryStats = libraryStats,
+        )
+    }.flowOn(Dispatchers.Default)
+
+    private val searchQueryFlow = localFilterState
+        .map { it.searchQuery.trim() }
+        .distinctUntilChanged()
+
+    private val filteredTracksFlow = combine(
+        derivedLibraryFlow.map { it.sortedTracks }.distinctUntilChanged(),
+        searchQueryFlow,
+    ) { sortedTracks, query ->
+        if (query.isEmpty()) {
+            sortedTracks
+        } else {
+            sortedTracks.filter {
+                it.title.contains(query, ignoreCase = true) ||
+                    it.artist.contains(query, ignoreCase = true) ||
+                    it.album.contains(query, ignoreCase = true)
+            }
+        }
+    }.flowOn(Dispatchers.Default)
+
+    val uiState: StateFlow<HomeUiState> = combine(
+        localFilterState,
+        derivedLibraryFlow,
+        filteredTracksFlow,
+        repository.playlists,
+        selectedPlaylistTracksFlow,
+        userPersistedDataFlow,
+        structuralPlaybackFlow,
+        currentTrackLyricsFlow,
+        repository.isInitialLibraryLoading,
+    ) { values ->
+        val filter = values[0] as LocalUiFilterState
+        val derived = values[1] as DerivedLibraryData
+        @Suppress("UNCHECKED_CAST")
+        val filtered = values[2] as List<AudioTrack>
+        @Suppress("UNCHECKED_CAST")
+        val playlists = values[3] as List<PlaylistSummary>
+        @Suppress("UNCHECKED_CAST")
+        val playlistTracks = values[4] as List<AudioTrack>
+        val persisted = values[5] as PersistedData
+        val prefs = persisted.prefs
+        val favoriteUris = persisted.favoriteUris
+        val equalizerState = persisted.equalizerEntity.toModel()
+        val dspType = persisted.dspEngineType
+        val playback = values[6] as PlaybackUiState
+        val currentTrackLyrics = values[7] as TrackLyricsData
+        val isInitialLibraryLoading = values[8] as Boolean
 
         val palette = runCatching { AxiomThemePalette.valueOf(prefs.paletteName) }
             .getOrDefault(AxiomThemePalette.NEON_VICE)
@@ -577,6 +660,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             volumeNormalization = prefs.volumeNormalization,
             skipSilenceEnabled = prefs.skipSilenceEnabled,
             fadeOnPauseEnabled = prefs.fadeOnPauseEnabled,
+            fadeOnPauseDurationMs = prefs.fadeOnPauseDurationMs.coerceIn(
+                0,
+                com.example.model.MAX_FADE_PAUSE_MS,
+            ),
         )
         val notificationSettings = NotificationSettingsState(
             notifyNewSongs = prefs.notifyNewSongs,
@@ -600,7 +687,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
         val selectedPlaylist = playlists.firstOrNull { it.id == filter.selectedPlaylistId }
         val selectedArtist = filter.selectedArtistName?.let { name ->
-            artists.firstOrNull { it.name == name }
+            derived.catalog.artists.firstOrNull { it.name == name }
         }
 
         HomeUiState(
@@ -614,36 +701,35 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             savedCustomAccent = savedCustomAccent,
             customGradientColorCount = customGradientColorCount,
             savedCustomGradientColors = savedCustomGradientColors,
-            sortOrder = sortOrder,
+            sortOrder = derived.sortOrder,
             searchQuery = filter.searchQuery,
             isSearchInputActive = filter.isSearchInputActive,
             searchHistory = filter.searchHistory,
             hasAudioPermission = filter.hasAudioPermission,
-            allTracks = tracks,
-            sortedTracks = sortedTracks,
+            allTracks = derived.catalog.tracks,
+            sortedTracks = derived.sortedTracks,
             filteredTracks = filtered,
             hiddenTracks = persisted.secondary.hiddenTracks,
             trashTracks = persisted.secondary.trashTracks,
-            trackStatsByUri = statsByUri,
+            trackStatsByUri = derived.statsByUri,
             favoriteUris = favoriteUris,
             knownLyricsUris = persisted.knownLyricsUris,
             playlists = playlists,
             selectedPlaylist = selectedPlaylist,
             selectedPlaylistTracks = playlistTracks,
-            artists = artists,
+            artists = derived.catalog.artists,
             selectedArtist = selectedArtist,
             selectedArtistMedia = persisted.selectedArtistMedia,
-            albums = albums,
-            favoriteTracks = favoriteTracks,
-            recentTracks = recentTracks,
-            mostPlayedTracks = mostPlayedTracks,
-            recommendedTracks = recommendedTracks,
-            libraryStats = libraryStats,
+            albums = derived.catalog.albums,
+            favoriteTracks = derived.favoriteTracks,
+            recentTracks = derived.recentTracks,
+            mostPlayedTracks = derived.mostPlayedTracks,
+            recommendedTracks = derived.recommendedTracks,
+            libraryStats = derived.libraryStats,
             equalizer = equalizerState,
             audioSettings = audioSettings,
             notificationSettings = notificationSettings,
             sleepTimer = persisted.secondary.sleepTimer,
-            powerSavingModeEnabled = filter.powerSavingModeEnabled,
             driveBackup = driveBackup,
             dspEngineType = dspType,
             playback = playback,
@@ -1354,12 +1440,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openEditTransition(trackA: AudioTrack, trackB: AudioTrack) {
         transitionLoadJob?.cancel()
-        onlineAiTransitionJob?.cancel()
         _editTransitionSession.value = EditTransitionSession(
             trackA = trackA,
             trackB = trackB,
             config = TransitionConfig.defaultFor(trackA.contentUri, trackB.contentUri),
-            onlineAiState = OnlineAutoMixUiState.Idle,
             isLoading = true,
         )
         transitionLoadJob = viewModelScope.launch {
@@ -1379,69 +1463,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 analysisB = analysisB,
                 config = savedConfig ?: smartRecommendation.config,
                 smartRecommendation = smartRecommendation,
-                onlineAiState = OnlineAutoMixUiState.Idle,
                 isLoading = false,
             )
         }
     }
 
-    fun requestOnlineAiTransition() {
-        val current = _editTransitionSession.value ?: return
-        val analysisA = current.analysisA ?: return
-        val analysisB = current.analysisB ?: return
-        if (current.onlineAiState is OnlineAutoMixUiState.Loading) return
-
-        onlineAiTransitionJob?.cancel()
-        _editTransitionSession.update { session ->
-            session?.copy(onlineAiState = OnlineAutoMixUiState.Loading)
-        }
-        onlineAiTransitionJob = viewModelScope.launch {
-            try {
-                val aiRec = OnlineAutoMixAiPlanner.planTransition(
-                    trackA = current.trackA,
-                    trackB = current.trackB,
-                    analysisA = analysisA,
-                    analysisB = analysisB,
-                    localSuggestion = current.smartRecommendation,
-                )
-                _editTransitionSession.update { session ->
-                    if (session != null &&
-                        session.trackA.contentUri == current.trackA.contentUri &&
-                        session.trackB.contentUri == current.trackB.contentUri
-                    ) {
-                        session.copy(
-                            config = aiRec.config,
-                            smartRecommendation = aiRec,
-                            onlineAiState = OnlineAutoMixUiState.Success(aiRec),
-                        )
-                    } else {
-                        session
-                    }
-                }
-            } catch (e: TimeoutCancellationException) {
-                Log.e("HomeViewModel", "Online AI AutoMix timed out", e)
-                _editTransitionSession.update { session ->
-                    session?.copy(
-                        onlineAiState = OnlineAutoMixUiState.Error(
-                            getApplication<Application>().getString(R.string.transition_online_ai_timeout),
-                        ),
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e("HomeViewModel", "Online AI AutoMix failed", e)
-                val detail = e.localizedMessage?.take(120)
-                    ?: getApplication<Application>().getString(R.string.transition_online_ai_error)
-                _editTransitionSession.update { session ->
-                    session?.copy(onlineAiState = OnlineAutoMixUiState.Error(detail))
-                }
-            }
-        }
-    }
-
     fun saveTransitionConfig(config: TransitionConfig, onDone: () -> Unit = {}) {
-        onlineAiTransitionJob?.cancel()
         viewModelScope.launch {
             repository.saveTransitionConfig(config)
             _editTransitionSession.value = null
@@ -1451,7 +1478,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeEditTransition() {
         transitionLoadJob?.cancel()
-        onlineAiTransitionJob?.cancel()
         _editTransitionSession.value = null
     }
 
@@ -1771,6 +1797,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         updatePreferences { it.copy(fadeOnPauseEnabled = enabled) }
     }
 
+    fun updateFadeOnPauseDurationMs(durationMs: Int) {
+        val clamped = durationMs.coerceIn(0, com.example.model.MAX_FADE_PAUSE_MS)
+        updatePreferences { it.copy(fadeOnPauseDurationMs = clamped) }
+    }
+
     // Notifications settings
     fun setNotifyNewSongs(enabled: Boolean) {
         updatePreferences { it.copy(notifyNewSongs = enabled) }
@@ -1835,12 +1866,39 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         track: AudioTrack,
         newTitle: String,
         newArtist: String?,
-        onResult: (AudioMetadataWriteResult) -> Unit = {},
+        newArtworkUri: android.net.Uri? = null,
+        preparedArtworkJpeg: ByteArray? = null,
+        cachedLocalArtworkUri: String? = null,
+        onResult: (AudioMetadataWriteResult, ByteArray?, String?) -> Unit = { _, _, _ -> },
     ) {
-        PlaybackRuntime.existingControllerOrNull()?.updateTrackMetadata(track.contentUri, newTitle, newArtist)
         viewModelScope.launch {
-            val result = repository.renameTrack(track, newTitle, newArtist)
-            onResult(result)
+            val app = getApplication<Application>()
+            val jpegBytes = preparedArtworkJpeg ?: newArtworkUri?.let { pickerUri ->
+                com.example.data.lyrics.AudioTagMetadataWriter.prepareCoverArtJpeg(app, pickerUri)
+            }
+            val localArtUri = cachedLocalArtworkUri ?: jpegBytes?.let { bytes ->
+                com.example.data.lyrics.AudioTagMetadataWriter.saveCustomArtworkLocally(
+                    context = app,
+                    trackContentUri = track.contentUri,
+                    jpegBytes = bytes,
+                )
+            }
+
+            PlaybackRuntime.existingControllerOrNull()?.updateTrackMetadata(
+                contentUri = track.contentUri,
+                newTitle = newTitle,
+                newArtist = newArtist,
+                newArtworkUri = localArtUri,
+            )
+
+            val result = repository.renameTrack(
+                track = track,
+                newTitle = newTitle,
+                newArtist = newArtist,
+                preparedArtworkJpeg = jpegBytes,
+                cachedLocalArtworkUri = localArtUri,
+            )
+            onResult(result, jpegBytes, localArtUri)
         }
     }
 
@@ -1928,12 +1986,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Power saving mode
-    fun togglePowerSavingMode(): Boolean {
-        val next = !localFilterState.value.powerSavingModeEnabled
-        powerPrefs.edit().putBoolean("power_saving_mode", next).apply()
-        localFilterState.update { it.copy(powerSavingModeEnabled = next) }
-        return next
-    }
+
 
     // Sleep timer
     fun startSleepTimer(minutes: Int, fadeOutBeforeStop: Boolean, finishCurrentSong: Boolean) {

@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -104,40 +105,41 @@ fun Modifier.axiomMainGradientBackground(): Modifier = composed {
     val isSingleSolidBlack = spec.rawColors.size == 1 && spec.rawColors[0].isVeryDark()
     val gradTop by animateColorAsState(
         targetValue = spec.topColor,
-        animationSpec = tween(durationMillis = 450),
+        animationSpec = tween(durationMillis = 200),
         label = "axiom_main_grad_top",
     )
     val gradMid by animateColorAsState(
         targetValue = spec.midColor,
-        animationSpec = tween(durationMillis = 450),
+        animationSpec = tween(durationMillis = 200),
         label = "axiom_main_grad_mid",
     )
     val gradBot by animateColorAsState(
         targetValue = spec.bottomColor,
-        animationSpec = tween(durationMillis = 450),
+        animationSpec = tween(durationMillis = 200),
         label = "axiom_main_grad_bot",
     )
 
     if (isSingleSolidBlack) {
         this.background(Color.Black)
     } else {
-        this
-            .background(Color.Black)
-            .background(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(gradTop, gradMid, gradBot),
+        this.drawWithCache {
+            val bandHeight = (size.height * 0.16f).coerceAtLeast(1f)
+            val bandSize = size.copy(height = bandHeight)
+            val hBrush = Brush.horizontalGradient(colors = listOf(gradTop, gradMid, gradBot))
+            val vBrush = Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.00f to Color.Black.copy(alpha = 0.08f),
+                    0.52f to Color.Black.copy(alpha = 0.48f),
+                    1.00f to Color.Black,
                 ),
+                endY = bandHeight,
             )
-            .background(
-                brush = Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0.00f to Color.Black.copy(alpha = 0.08f),
-                        0.08f to Color.Black.copy(alpha = 0.48f),
-                        0.15f to Color.Black,
-                        1.00f to Color.Black,
-                    ),
-                ),
-            )
+            onDrawBehind {
+                drawRect(color = Color.Black)
+                drawRect(brush = hBrush, size = bandSize)
+                drawRect(brush = vBrush, size = bandSize)
+            }
+        }
     }
 }
 

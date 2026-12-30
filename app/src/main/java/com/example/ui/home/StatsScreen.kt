@@ -53,8 +53,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
-import coil.compose.SubcomposeAsyncImage
+import coil.request.ImageRequest
 import com.example.R
 import com.example.data.local.TrackStatsEntity
 import com.example.model.AudioTrack
@@ -557,27 +558,25 @@ private fun CleanShowcaseCard(
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 contentAlignment = Alignment.Center,
             ) {
+                val context = LocalContext.current
+                Icon(
+                    imageVector = fallbackIcon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(38.dp),
+                )
                 if (imageModel != null) {
-                    SubcomposeAsyncImage(
-                        model = imageModel,
+                    val req = remember(context, imageModel) {
+                        ImageRequest.Builder(context)
+                            .data(imageModel)
+                            .size(360)
+                            .build()
+                    }
+                    AsyncImage(
+                        model = req,
                         contentDescription = imageContentDescription,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
-                        error = {
-                            Icon(
-                                imageVector = fallbackIcon,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(38.dp),
-                            )
-                        },
-                    )
-                } else {
-                    Icon(
-                        imageVector = fallbackIcon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(38.dp),
                     )
                 }
             }
@@ -639,27 +638,25 @@ private fun TopTrackGridCard(
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 contentAlignment = Alignment.Center,
             ) {
+                val context = LocalContext.current
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(34.dp),
+                )
                 if (!track.albumArtUri.isNullOrBlank()) {
-                    SubcomposeAsyncImage(
-                        model = track.albumArtUri,
+                    val req = remember(context, track.albumArtUri) {
+                        ImageRequest.Builder(context)
+                            .data(track.albumArtUri)
+                            .size(320)
+                            .build()
+                    }
+                    AsyncImage(
+                        model = req,
                         contentDescription = stringResource(R.string.cd_stats_album_cover, track.title),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
-                        error = {
-                            Icon(
-                                imageVector = Icons.Rounded.MusicNote,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(34.dp),
-                            )
-                        },
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(34.dp),
                     )
                 }
 

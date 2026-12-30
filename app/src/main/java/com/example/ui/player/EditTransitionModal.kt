@@ -31,8 +31,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
@@ -77,7 +75,6 @@ import com.example.R
 import com.example.model.AudioTrack
 import com.example.model.CamelotWheel
 import com.example.model.EditTransitionSession
-import com.example.model.OnlineAutoMixUiState
 import com.example.model.TRANSITION_BAR_OPTIONS
 import com.example.model.TRANSITION_LOOP_OPTIONS
 import com.example.model.TransitionConfig
@@ -116,7 +113,6 @@ private val ChipBgDark = Color(0xFF232329)
 fun EditTransitionModal(
     session: EditTransitionSession,
     onPauseMainPlayback: () -> Unit,
-    onRequestOnlineAi: () -> Unit = {},
     onSave: (TransitionConfig) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -544,111 +540,44 @@ fun EditTransitionModal(
                         testTag = "transition_track_b_header",
                     )
 
-                    // Smart AI DJ summary (Local Beatmatch DSP + Online Gemini AI trigger)
+                    // Smart AI DJ summary (Local Beatmatch DSP)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 10.dp, bottom = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            val smartRec = session.smartRecommendation
-                            val isOnlineActive = smartRec?.isOnlineAi == true
-                            val badgeAccent = if (isOnlineActive) LayerEqCyan else AutoMixEmerald
-                            if (!session.isLoading && smartRec != null) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = 8.dp)
-                                        .testTag("transition_smart_summary"),
-                                ) {
-                                    Icon(
-                                        imageVector = if (isOnlineActive) Icons.Rounded.CloudDone else Icons.Rounded.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = badgeAccent,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                    Text(
-                                        text = buildString {
-                                            append(
-                                                if (isOnlineActive) {
-                                                    stringResource(R.string.transition_online_ai_badge, smartRec.confidenceScore)
-                                                } else {
-                                                    stringResource(R.string.transition_smart_badge, smartRec.confidenceScore)
-                                                },
-                                            )
-                                            if (smartRec.strategyLabel.isNotBlank()) {
-                                                append(" · ")
-                                                append(smartRec.strategyLabel)
-                                            }
-                                            append(" · ")
-                                            append(smartRec.reasonLabel)
-                                        },
-                                        color = badgeAccent,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 3,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            } else {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-
-                            val isOnlineLoading = session.onlineAiState is OnlineAutoMixUiState.Loading
-                            Surface(
-                                onClick = {
-                                    if (!session.isLoading && !isOnlineLoading) {
-                                        onRequestOnlineAi()
-                                    }
-                                },
-                                enabled = !session.isLoading && !isOnlineLoading,
-                                shape = RoundedCornerShape(999.dp),
-                                color = if (isOnlineLoading) Color(0xFF1F2A33) else LayerEqCyan.copy(alpha = 0.16f),
-                                border = BorderStroke(1.dp, LayerEqCyan.copy(alpha = 0.65f)),
+                        val smartRec = session.smartRecommendation
+                        if (!session.isLoading && smartRec != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("transition_online_ai_button"),
+                                    .fillMaxWidth()
+                                    .testTag("transition_smart_summary"),
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    if (isOnlineLoading) {
-                                        CircularProgressIndicator(
-                                            color = LayerEqCyan,
-                                            strokeWidth = 2.dp,
-                                            modifier = Modifier.size(14.dp),
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Rounded.AutoAwesome,
-                                            contentDescription = stringResource(R.string.cd_transition_online_ai),
-                                            tint = LayerEqCyan,
-                                            modifier = Modifier.size(15.dp),
-                                        )
-                                    }
-                                    Text(
-                                        text = stringResource(
-                                            if (isOnlineLoading) {
-                                                R.string.transition_online_ai_loading
-                                            } else {
-                                                R.string.transition_online_ai_button
-                                            },
-                                        ),
-                                        color = LayerEqCyan,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = AutoMixEmerald,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = buildString {
+                                        append(stringResource(R.string.transition_smart_badge, smartRec.confidenceScore))
+                                        if (smartRec.strategyLabel.isNotBlank()) {
+                                            append(" · ")
+                                            append(smartRec.strategyLabel)
+                                        }
+                                        append(" · ")
+                                        append(smartRec.reasonLabel)
+                                    },
+                                    color = AutoMixEmerald,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
 
@@ -673,38 +602,6 @@ fun EditTransitionModal(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
-                        }
-
-                        val onlineError = (session.onlineAiState as? OnlineAutoMixUiState.Error)?.message
-                        if (!onlineError.isNullOrBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color(0xFF33191D),
-                                border = BorderStroke(1.dp, Color(0xFFE57373).copy(alpha = 0.55f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("transition_online_ai_error"),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ErrorOutline,
-                                        contentDescription = null,
-                                        tint = Color(0xFFFF8A80),
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Text(
-                                        text = onlineError,
-                                        color = Color(0xFFFFCDD2),
-                                        fontSize = 11.sp,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
                         }
                     }
 

@@ -106,16 +106,19 @@ import com.example.model.AudioTrack
 import com.example.model.LyricsSyncStyle
 import com.example.model.formatDuration
 import com.example.playback.PlaybackUiState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.TrackArtwork
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun SyncedLyricsOverlay(
     expansionProgress: Float,
     playbackState: PlaybackUiState,
+    positionMsFlow: StateFlow<Long> = remember { MutableStateFlow(playbackState.positionMs) },
     lyricsData: TrackLyricsData,
     isFavorite: Boolean,
-    powerSavingModeEnabled: Boolean,
     gradTop: Color,
     gradMid: Color,
     gradBot: Color,
@@ -137,20 +140,22 @@ fun SyncedLyricsOverlay(
         val track = playbackState.currentTrack
         val totalDuration = playbackState.durationMs.coerceAtLeast(1L)
 
+        val livePositionMs by positionMsFlow.collectAsStateWithLifecycle()
+
         // Smooth 60fps position interpolation only when word-by-word sweep is active
-        var smoothPositionMs by remember { mutableLongStateOf(playbackState.positionMs) }
+        var smoothPositionMs by remember { mutableLongStateOf(livePositionMs) }
         val needsFrameClock = playbackState.isPlaying &&
             lyricsData.isSynced &&
             lyricsSyncStyle == LyricsSyncStyle.WORD
         LaunchedEffect(
-            playbackState.positionMs,
+            livePositionMs,
             needsFrameClock,
             playbackState.playbackSpeed,
             track?.contentUri,
         ) {
-            smoothPositionMs = playbackState.positionMs
+            smoothPositionMs = livePositionMs
             if (needsFrameClock) {
-                val basePosition = playbackState.positionMs
+                val basePosition = livePositionMs
                 var startFrameMs = -1L
                 while (true) {
                     withFrameMillis { frameMs ->
@@ -227,7 +232,7 @@ fun SyncedLyricsOverlay(
                     if (abs(delta) > 2f) {
                         listState.animateScrollBy(
                             value = delta,
-                            animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+                            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
                         )
                     }
                 } else {
@@ -240,7 +245,7 @@ fun SyncedLyricsOverlay(
                         if (abs(delta) > 2f) {
                             listState.animateScrollBy(
                                 value = delta,
-                                animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+                                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
                             )
                         }
                     }
@@ -309,35 +314,28 @@ fun SyncedLyricsOverlay(
                         translationY = (1f - clampedProgress) * containerHeightPx
                     }
                     .clip(RoundedCornerShape(topStart = cornerRadiusDp, topEnd = cornerRadiusDp))
-                    .then(
-                        if (powerSavingModeEnabled) {
-                            Modifier.background(Color.Black)
-                        } else {
-                            Modifier
-                                .background(
-                                    brush = Brush.verticalGradient(
-                                        colors = listOf(gradTop, gradMid, gradBot),
-                                    ),
-                                )
-                                .background(
-                                    brush = Brush.linearGradient(
-                                        colors = listOf(
-                                            gradMid.copy(alpha = 0.36f),
-                                            Color.Transparent,
-                                            gradTop.copy(alpha = 0.28f),
-                                        ),
-                                    ),
-                                )
-                                .background(
-                                    brush = Brush.verticalGradient(
-                                        colorStops = arrayOf(
-                                            0.00f to Color.Black.copy(alpha = 0.22f),
-                                            0.55f to Color.Black.copy(alpha = 0.30f),
-                                            1.00f to Color.Black.copy(alpha = 0.44f),
-                                        ),
-                                    ),
-                                )
-                        },
+                    .background(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(gradTop, gradMid, gradBot),
+                        ),
+                    )
+                    .background(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                gradMid.copy(alpha = 0.36f),
+                                Color.Transparent,
+                                gradTop.copy(alpha = 0.28f),
+                            ),
+                        ),
+                    )
+                    .background(
+                        brush = Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.00f to Color.Black.copy(alpha = 0.22f),
+                                0.55f to Color.Black.copy(alpha = 0.30f),
+                                1.00f to Color.Black.copy(alpha = 0.44f),
+                            ),
+                        ),
                     ),
             ) {
                 Column(
@@ -506,7 +504,11 @@ fun SyncedLyricsOverlay(
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(22.dp),
                             ) {
-                                itemsIndexed(lyricsData.lines) { index, line ->
+                                itemsIndexed(
+                                    items = lyricsData.lines,
+                                    key = { index, line -> "${index}_${line.timestampMs ?: -1L}" },
+                                    contentType = { _, _ -> "lyric_line" },
+                                ) { index, line ->
                                     val isActive = lyricsData.isSynced && index == activeIndex
                                     val useWordMode = lyricsSyncStyle == LyricsSyncStyle.WORD
 
@@ -555,18 +557,21 @@ fun SyncedLyricsOverlay(
                                             isActive -> 1.0f
                                             else -> 0.94f
                                         }
-                                        val blurRadius = if (lyricsData.isSynced && !isActive && distance >= 2) {
+                                        val blurRadius = if (
+                                            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                                            lyricsData.isSynced && !isActive && distance >= 2
+                                        ) {
                                             distantBlurDp
                                         } else {
                                             0.dp
                                         }
 
-                                        val textColor by animateColorAsState(
-                                            targetValue = Color.White.copy(alpha = targetAlpha),
+                                        val lineAlphaState = animateFloatAsState(
+                                            targetValue = targetAlpha,
                                             animationSpec = tween(240, easing = FastOutSlowInEasing),
-                                            label = "lyric_line_color",
+                                            label = "lyric_line_alpha",
                                         )
-                                        val lineScale by animateFloatAsState(
+                                        val lineScaleState = animateFloatAsState(
                                             targetValue = targetScale,
                                             animationSpec = tween(260, easing = FastOutSlowInEasing),
                                             label = "lyric_line_scale",
@@ -579,12 +584,14 @@ fun SyncedLyricsOverlay(
                                                 lineHeight = if (isActive) 36.sp else 33.sp,
                                             ),
                                             fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
-                                            color = textColor,
+                                            color = Color.White,
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .graphicsLayer {
-                                                    scaleX = lineScale
-                                                    scaleY = lineScale
+                                                    alpha = lineAlphaState.value
+                                                    val s = lineScaleState.value
+                                                    scaleX = s
+                                                    scaleY = s
                                                     transformOrigin = TransformOrigin(0f, 0.5f)
                                                 }
                                                 .then(
@@ -626,7 +633,7 @@ fun SyncedLyricsOverlay(
                     val sliderVal = if (isDraggingSlider) {
                         sliderDragValue
                     } else {
-                        playbackState.positionMs.coerceIn(0L, totalDuration).toFloat()
+                        livePositionMs.coerceIn(0L, totalDuration).toFloat()
                     }
 
                     Box(

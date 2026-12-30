@@ -302,7 +302,6 @@ object SmartAutoMixEngine {
             avoidedVocalClash = avoidedVocalClash,
             outroEnergy = winner.outroEnergy,
             introEnergy = winner.introEnergy,
-            isOnlineAi = false,
             tempoSyncLabel = tempoPlan.syncLabel,
             strategyLabel = winner.strategyName,
         )

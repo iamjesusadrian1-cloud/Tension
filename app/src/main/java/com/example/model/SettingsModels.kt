@@ -14,12 +14,16 @@ data class TrashTrackItem(
     val daysRemaining: Int,
 )
 
+const val DEFAULT_FADE_PAUSE_MS = 80
+const val MAX_FADE_PAUSE_MS = 800
+
 data class AudioSettingsState(
     val crossfadeSeconds: Int = 0,
     val gaplessEnabled: Boolean = true,
     val volumeNormalization: Boolean = false,
     val skipSilenceEnabled: Boolean = false,
     val fadeOnPauseEnabled: Boolean = true,
+    val fadeOnPauseDurationMs: Int = DEFAULT_FADE_PAUSE_MS,
 )
 
 data class NotificationSettingsState(

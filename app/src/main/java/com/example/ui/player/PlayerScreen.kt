@@ -5,8 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -38,7 +37,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -62,12 +60,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,15 +93,19 @@ import com.example.model.LiveTransitionUiState
 import com.example.model.LyricsSyncStyle
 import com.example.model.formatDuration
 import com.example.playback.PlaybackUiState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.platform.LocalLowRamDevice
 import com.example.ui.components.TrackArtwork
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 @Composable
 fun PlayerScreen(
     playbackState: PlaybackUiState,
+    positionMsFlow: StateFlow<Long> = remember { MutableStateFlow(playbackState.positionMs) },
     isFavorite: Boolean,
     equalizerEnabled: Boolean = false,
-    powerSavingModeEnabled: Boolean = false,
     isExpanded: Boolean = true,
     currentTrackLyrics: TrackLyricsData = TrackLyricsData(),
     lyricsSyncStyle: LyricsSyncStyle = LyricsSyncStyle.PHRASE,
@@ -149,6 +153,7 @@ fun PlayerScreen(
     BackHandler(enabled = isExpanded && !isLyricsOpen && !isQueueOpen, onBack = onCollapse)
 
     val context = LocalContext.current
+    val isLowRam = LocalLowRamDevice.current
     val track = playbackState.currentTrack
     val totalDuration = playbackState.durationMs.coerceAtLeast(1L)
     var isDragging by remember { mutableStateOf(false) }
@@ -163,104 +168,80 @@ fun PlayerScreen(
         initialValue = fallbackPalette,
         key1 = track?.albumArtUri,
         key2 = track?.contentUri,
-        key3 = powerSavingModeEnabled,
     ) {
-        value = if (powerSavingModeEnabled) {
-            fallbackPalette
-        } else {
-            extractCoverGradientColors(
-                context = context,
-                albumArtUri = track?.albumArtUri,
-                contentUri = track?.contentUri,
-                fallback = fallbackPalette,
-            )
-        }
+        value = extractCoverGradientColors(
+            context = context,
+            albumArtUri = track?.albumArtUri,
+            contentUri = track?.contentUri,
+            fallback = fallbackPalette,
+        )
     }
 
-    val gradTop by animateColorAsState(
+    val gradAnimMs = 220
+    val gradTopState = animateColorAsState(
         targetValue = coverPalette.primary,
-        animationSpec = tween(durationMillis = 550),
+        animationSpec = tween(durationMillis = gradAnimMs),
         label = "player_grad_top",
     )
-    val gradMid by animateColorAsState(
+    val gradMidState = animateColorAsState(
         targetValue = coverPalette.secondary,
-        animationSpec = tween(durationMillis = 550),
+        animationSpec = tween(durationMillis = gradAnimMs),
         label = "player_grad_mid",
     )
-    val gradBot by animateColorAsState(
+    val gradBotState = animateColorAsState(
         targetValue = coverPalette.tertiary,
-        animationSpec = tween(durationMillis = 550),
+        animationSpec = tween(durationMillis = gradAnimMs),
         label = "player_grad_bot",
     )
 
-    val fgPrimary = if (powerSavingModeEnabled) MaterialTheme.colorScheme.onBackground else Color.White
-    val fgSecondary = if (powerSavingModeEnabled) MaterialTheme.colorScheme.onSurfaceVariant else Color.White.copy(alpha = 0.78f)
-    val playCircleBg = if (powerSavingModeEnabled) MaterialTheme.colorScheme.onBackground else Color.White
-    val playIconTint = if (powerSavingModeEnabled) MaterialTheme.colorScheme.background else gradBot
-    val lyricsPillBg = if (powerSavingModeEnabled) {
-        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f)
-    } else {
-        Color.White.copy(alpha = 0.16f)
-    }
-    val lyricsPillBorder = if (powerSavingModeEnabled) {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-    } else {
-        Color.White.copy(alpha = 0.28f)
-    }
-    val lyricsPillContent = if (powerSavingModeEnabled) MaterialTheme.colorScheme.onSurfaceVariant else Color.White
+    val fgPrimary = Color.White
+    val fgSecondary = Color.White.copy(alpha = 0.78f)
+    val playCircleBg = Color.White
+    val playIconTint = coverPalette.tertiary
+    val lyricsPillBg = Color.White.copy(alpha = 0.16f)
+    val lyricsPillBorder = Color.White.copy(alpha = 0.28f)
+    val lyricsPillContent = Color.White
 
-    val sliderPosition = if (isDragging) {
-        dragProgress
-    } else {
-        playbackState.positionMs.coerceIn(0L, totalDuration).toFloat()
+    val vignetteBrush = remember {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.00f to Color.Black.copy(alpha = 0.08f),
+                0.60f to Color.Black.copy(alpha = 0.15f),
+                1.00f to Color.Black.copy(alpha = 0.28f),
+            ),
+        )
+    }
+
+    val gradTop = gradTopState.value
+    val gradMid = gradMidState.value
+    val gradBot = gradBotState.value
+    val playerBgBrush = remember(gradTop, gradMid, gradBot) {
+        Brush.verticalGradient(colors = listOf(gradTop, gradMid, gradBot))
     }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .then(
-                if (powerSavingModeEnabled) {
-                    Modifier.background(Color.Black)
-                } else {
-                    Modifier
-                        .background(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(gradTop, gradMid, gradBot),
-                            ),
-                        )
-                        .background(
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    gradMid.copy(alpha = 0.36f),
-                                    Color.Transparent,
-                                    gradTop.copy(alpha = 0.26f),
-                                ),
-                            ),
-                        )
-                        .background(
-                            brush = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.00f to Color.Black.copy(alpha = 0.08f),
-                                    0.60f to Color.Black.copy(alpha = 0.15f),
-                                    1.00f to Color.Black.copy(alpha = 0.28f),
-                                ),
-                            ),
-                        )
-                },
-            ),
+            .drawBehind {
+                drawRect(brush = playerBgBrush)
+                drawRect(brush = vignetteBrush)
+            },
         contentAlignment = Alignment.Center,
     ) {
         val density = LocalDensity.current
         val containerHeightPx = with(density) { maxHeight.toPx().coerceAtLeast(1f) }
-        val allowSwipeCollapse = !isDragging &&
-            lyricsExpansion.value <= 0.02f &&
-            queueExpansion.value <= 0.02f
+        val allowSwipeCollapse by remember {
+            derivedStateOf {
+                lyricsExpansion.value <= 0.02f && queueExpansion.value <= 0.02f
+            }
+        }
+        val canSwipeCollapse = !isDragging && allowSwipeCollapse
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(allowSwipeCollapse, containerHeightPx) {
-                    if (!allowSwipeCollapse) return@pointerInput
+                .pointerInput(canSwipeCollapse, containerHeightPx) {
+                    if (!canSwipeCollapse) return@pointerInput
                     val tracker = VelocityTracker()
                     detectVerticalDragGestures(
                         onDragStart = { tracker.resetTracking() },
@@ -312,25 +293,6 @@ fun PlayerScreen(
                             .background(fgPrimary.copy(alpha = 0.55f)),
                     )
                 }
-
-                if (powerSavingModeEnabled) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.BatteryChargingFull,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(12.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.power_saving_player_pill),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
             }
 
             // Center large square artwork OR Live "Transición en directo" dual artwork frame
@@ -374,7 +336,7 @@ fun PlayerScreen(
                                 .widthIn(max = 360.dp),
                             shape = RoundedCornerShape(22.dp),
                             color = Color.Black.copy(alpha = 0.35f),
-                            shadowElevation = 14.dp,
+                            shadowElevation = if (isLowRam) 4.dp else 12.dp,
                             border = BorderStroke(2.5.dp, liveYellow),
                         ) {
                             Column(
@@ -429,7 +391,7 @@ fun PlayerScreen(
                             .fillMaxWidth(0.92f)
                             .aspectRatio(1f),
                         shape = RoundedCornerShape(22.dp),
-                        shadowElevation = 14.dp,
+                        shadowElevation = if (isLowRam) 4.dp else 12.dp,
                         border = BorderStroke(
                             width = 1.dp,
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
@@ -522,51 +484,23 @@ fun PlayerScreen(
                 }
             }
 
-            // Seek Slider & Timestamps
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
-            ) {
-                Slider(
-                    value = sliderPosition,
-                    onValueChange = { value ->
-                        isDragging = true
-                        dragProgress = value
-                    },
-                    onValueChangeFinished = {
-                        onSeekTo(dragProgress.toLong())
-                        isDragging = false
-                    },
-                    valueRange = 0f..totalDuration.toFloat(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("player_seek_slider"),
-                    colors = SliderDefaults.colors(
-                        thumbColor = fgPrimary,
-                        activeTrackColor = fgPrimary,
-                        inactiveTrackColor = fgPrimary.copy(alpha = 0.26f),
-                    ),
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = formatDuration(sliderPosition.toLong()),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = fgPrimary,
-                    )
-                    Text(
-                        text = formatDuration(playbackState.durationMs),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = fgPrimary,
-                    )
-                }
-            }
+            // Seek Slider & Timestamps (isolated positionMsFlow consumer)
+            PlayerSeekSection(
+                positionMsFlow = positionMsFlow,
+                durationMs = playbackState.durationMs,
+                totalDuration = totalDuration,
+                isDragging = isDragging,
+                dragProgress = dragProgress,
+                fgPrimary = fgPrimary,
+                onDragChange = { value ->
+                    isDragging = true
+                    dragProgress = value
+                },
+                onDragFinished = {
+                    onSeekTo(dragProgress.toLong())
+                    isDragging = false
+                },
+            )
 
             // Primary Playback Controls: Previous | Big Circle Play/Pause | Next
             Row(
@@ -594,7 +528,7 @@ fun PlayerScreen(
                     modifier = Modifier.size(78.dp),
                     shape = CircleShape,
                     color = playCircleBg,
-                    shadowElevation = 10.dp,
+                    shadowElevation = if (isLowRam) 3.dp else 10.dp,
                 ) {
                     IconButton(
                         onClick = onTogglePlayPause,
@@ -633,11 +567,6 @@ fun PlayerScreen(
             }
 
             // Bottom Row: Sliders/Audio | "letras ♪" or synced lyric banner | Repeat
-            val effectivePositionMs = if (isDragging) {
-                dragProgress.toLong()
-            } else {
-                playbackState.positionMs
-            }
             val syncedLines = remember(currentTrackLyrics) {
                 if (currentTrackLyrics.isSynced) {
                     currentTrackLyrics.lines.filter { it.timestampMs != null && it.text.isNotBlank() }
@@ -646,22 +575,6 @@ fun PlayerScreen(
                 }
             }
             val hasSyncedLyrics = syncedLines.isNotEmpty()
-            val activeSyncedLine = remember(syncedLines, effectivePositionMs) {
-                if (syncedLines.isEmpty()) {
-                    null
-                } else {
-                    var current: String? = null
-                    for (line in syncedLines) {
-                        val ts = line.timestampMs ?: continue
-                        if (ts <= effectivePositionMs) {
-                            current = line.text
-                        } else {
-                            break
-                        }
-                    }
-                    current
-                }
-            }
 
             Row(
                 modifier = Modifier
@@ -698,9 +611,9 @@ fun PlayerScreen(
                         modifier = Modifier
                             .then(if (hasSyncedLyrics) Modifier.fillMaxWidth() else Modifier)
                             .animateContentSize(
-                                animationSpec = spring(
-                                    dampingRatio = 0.86f,
-                                    stiffness = Spring.StiffnessMediumLow,
+                                animationSpec = tween(
+                                    durationMillis = 160,
+                                    easing = FastOutSlowInEasing,
                                 ),
                             )
                             .defaultMinSize(minHeight = 48.dp)
@@ -725,9 +638,9 @@ fun PlayerScreen(
                                         coroutineScope.launch {
                                             lyricsExpansion.animateTo(
                                                 targetValue = if (shouldOpen) 1f else 0f,
-                                                animationSpec = spring(
-                                                    dampingRatio = 0.86f,
-                                                    stiffness = Spring.StiffnessMediumLow,
+                                                animationSpec = tween(
+                                                    durationMillis = if (shouldOpen) 200 else 160,
+                                                    easing = FastOutSlowInEasing,
                                                 ),
                                             )
                                         }
@@ -736,9 +649,9 @@ fun PlayerScreen(
                                         coroutineScope.launch {
                                             lyricsExpansion.animateTo(
                                                 targetValue = 0f,
-                                                animationSpec = spring(
-                                                    dampingRatio = 0.86f,
-                                                    stiffness = Spring.StiffnessMediumLow,
+                                                animationSpec = tween(
+                                                    durationMillis = 160,
+                                                    easing = FastOutSlowInEasing,
                                                 ),
                                             )
                                         }
@@ -749,9 +662,9 @@ fun PlayerScreen(
                                 coroutineScope.launch {
                                     lyricsExpansion.animateTo(
                                         targetValue = 1f,
-                                        animationSpec = spring(
-                                            dampingRatio = 0.86f,
-                                            stiffness = Spring.StiffnessMediumLow,
+                                        animationSpec = tween(
+                                            durationMillis = 200,
+                                            easing = FastOutSlowInEasing,
                                         ),
                                     )
                                 }
@@ -765,72 +678,13 @@ fun PlayerScreen(
                         ),
                     ) {
                         if (hasSyncedLyrics) {
-                            AnimatedContent(
-                                targetState = activeSyncedLine,
-                                transitionSpec = {
-                                    (slideInVertically(tween(240)) { it / 3 } + fadeIn(tween(220))) togetherWith
-                                        (slideOutVertically(tween(180)) { -it / 3 } + fadeOut(tween(160)))
-                                },
-                                contentAlignment = Alignment.Center,
-                                label = "player_synced_lyric_banner",
-                            ) { lineText ->
-                                if (lineText != null) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 9.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(
-                                            space = 8.dp,
-                                            alignment = Alignment.CenterHorizontally,
-                                        ),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.MusicNote,
-                                            contentDescription = null,
-                                            tint = lyricsPillContent.copy(alpha = 0.85f),
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Text(
-                                            text = lineText,
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                fontSize = 13.5.sp,
-                                                lineHeight = 17.sp,
-                                            ),
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = lyricsPillContent,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier.weight(1f, fill = false),
-                                        )
-                                    }
-                                } else {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 24.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(
-                                            space = 8.dp,
-                                            alignment = Alignment.CenterHorizontally,
-                                        ),
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.player_lyrics_button),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = lyricsPillContent,
-                                        )
-                                        Icon(
-                                            imageVector = Icons.Rounded.MusicNote,
-                                            contentDescription = null,
-                                            tint = lyricsPillContent,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                }
-                            }
+                            PlayerSyncedLyricBanner(
+                                syncedLines = syncedLines,
+                                positionMsFlow = positionMsFlow,
+                                isDragging = isDragging,
+                                dragProgress = dragProgress,
+                                lyricsPillContent = lyricsPillContent,
+                            )
                         } else {
                             Row(
                                 modifier = Modifier.padding(horizontal = 32.dp, vertical = 10.dp),
@@ -881,9 +735,9 @@ fun PlayerScreen(
                                     coroutineScope.launch {
                                         queueExpansion.animateTo(
                                             targetValue = if (shouldOpen) 1f else 0f,
-                                            animationSpec = spring(
-                                                dampingRatio = 0.86f,
-                                                stiffness = Spring.StiffnessMediumLow,
+                                            animationSpec = tween(
+                                                durationMillis = if (shouldOpen) 200 else 160,
+                                                easing = FastOutSlowInEasing,
                                             ),
                                         )
                                     }
@@ -892,9 +746,9 @@ fun PlayerScreen(
                                     coroutineScope.launch {
                                         queueExpansion.animateTo(
                                             targetValue = 0f,
-                                            animationSpec = spring(
-                                                dampingRatio = 0.86f,
-                                                stiffness = Spring.StiffnessMediumLow,
+                                            animationSpec = tween(
+                                                durationMillis = 160,
+                                                easing = FastOutSlowInEasing,
                                             ),
                                         )
                                     }
@@ -906,9 +760,9 @@ fun PlayerScreen(
                                 lyricsExpansion.snapTo(0f)
                                 queueExpansion.animateTo(
                                     targetValue = 1f,
-                                    animationSpec = spring(
-                                        dampingRatio = 0.86f,
-                                        stiffness = Spring.StiffnessMediumLow,
+                                    animationSpec = tween(
+                                        durationMillis = 200,
+                                        easing = FastOutSlowInEasing,
                                     ),
                                 )
                             }
@@ -940,12 +794,12 @@ fun PlayerScreen(
         SyncedLyricsOverlay(
             expansionProgress = lyricsExpansion.value,
             playbackState = playbackState,
+            positionMsFlow = positionMsFlow,
             lyricsData = currentTrackLyrics,
             isFavorite = isFavorite,
-            powerSavingModeEnabled = powerSavingModeEnabled,
-            gradTop = gradTop,
-            gradMid = gradMid,
-            gradBot = gradBot,
+            gradTop = coverPalette.primary,
+            gradMid = coverPalette.secondary,
+            gradBot = coverPalette.tertiary,
             onTogglePlayPause = onTogglePlayPause,
             onToggleFavorite = onToggleFavorite,
             onSeekTo = onSeekTo,
@@ -963,9 +817,9 @@ fun PlayerScreen(
                 coroutineScope.launch {
                     lyricsExpansion.animateTo(
                         targetValue = if (shouldDismiss) 0f else 1f,
-                        animationSpec = spring(
-                            dampingRatio = 0.86f,
-                            stiffness = Spring.StiffnessMediumLow,
+                        animationSpec = tween(
+                            durationMillis = if (shouldDismiss) 160 else 200,
+                            easing = FastOutSlowInEasing,
                         ),
                     )
                 }
@@ -974,9 +828,9 @@ fun PlayerScreen(
                 coroutineScope.launch {
                     lyricsExpansion.animateTo(
                         targetValue = 0f,
-                        animationSpec = spring(
-                            dampingRatio = 0.88f,
-                            stiffness = Spring.StiffnessMediumLow,
+                        animationSpec = tween(
+                            durationMillis = 160,
+                            easing = FastOutSlowInEasing,
                         ),
                     )
                 }
@@ -987,6 +841,7 @@ fun PlayerScreen(
         QueueOverlay(
             expansionProgress = queueExpansion.value,
             playbackState = playbackState,
+            positionMsFlow = positionMsFlow,
             knownLyricsUris = knownLyricsUris,
             onTogglePlayPause = onTogglePlayPause,
             onSeekTo = onSeekTo,
@@ -1007,9 +862,9 @@ fun PlayerScreen(
                 coroutineScope.launch {
                     queueExpansion.animateTo(
                         targetValue = if (shouldDismiss) 0f else 1f,
-                        animationSpec = spring(
-                            dampingRatio = 0.86f,
-                            stiffness = Spring.StiffnessMediumLow,
+                        animationSpec = tween(
+                            durationMillis = if (shouldDismiss) 160 else 200,
+                            easing = FastOutSlowInEasing,
                         ),
                     )
                 }
@@ -1018,13 +873,164 @@ fun PlayerScreen(
                 coroutineScope.launch {
                     queueExpansion.animateTo(
                         targetValue = 0f,
-                        animationSpec = spring(
-                            dampingRatio = 0.88f,
-                            stiffness = Spring.StiffnessMediumLow,
+                        animationSpec = tween(
+                            durationMillis = 160,
+                            easing = FastOutSlowInEasing,
                         ),
                     )
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun PlayerSeekSection(
+    positionMsFlow: StateFlow<Long>,
+    durationMs: Long,
+    totalDuration: Long,
+    isDragging: Boolean,
+    dragProgress: Float,
+    fgPrimary: Color,
+    onDragChange: (Float) -> Unit,
+    onDragFinished: () -> Unit,
+) {
+    val positionMs by positionMsFlow.collectAsStateWithLifecycle()
+    val sliderPosition = if (isDragging) {
+        dragProgress
+    } else {
+        positionMs.coerceIn(0L, totalDuration).toFloat()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp),
+    ) {
+        Slider(
+            value = sliderPosition,
+            onValueChange = onDragChange,
+            onValueChangeFinished = onDragFinished,
+            valueRange = 0f..totalDuration.toFloat(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("player_seek_slider"),
+            colors = SliderDefaults.colors(
+                thumbColor = fgPrimary,
+                activeTrackColor = fgPrimary,
+                inactiveTrackColor = fgPrimary.copy(alpha = 0.26f),
+            ),
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = formatDuration(sliderPosition.toLong()),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = fgPrimary,
+            )
+            Text(
+                text = formatDuration(durationMs),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = fgPrimary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerSyncedLyricBanner(
+    syncedLines: List<com.example.data.lyrics.LyricLine>,
+    positionMsFlow: StateFlow<Long>,
+    isDragging: Boolean,
+    dragProgress: Float,
+    lyricsPillContent: Color,
+) {
+    val positionMs by positionMsFlow.collectAsStateWithLifecycle()
+    val effectivePositionMs = if (isDragging) dragProgress.toLong() else positionMs
+    val activeSyncedLine by remember(syncedLines, effectivePositionMs) {
+        derivedStateOf {
+            var current: String? = null
+            for (line in syncedLines) {
+                val ts = line.timestampMs ?: continue
+                if (ts <= effectivePositionMs) {
+                    current = line.text
+                } else {
+                    break
+                }
+            }
+            current
+        }
+    }
+
+    AnimatedContent(
+        targetState = activeSyncedLine,
+        transitionSpec = {
+            (slideInVertically(tween(240)) { it / 3 } + fadeIn(tween(220))) togetherWith
+                (slideOutVertically(tween(180)) { -it / 3 } + fadeOut(tween(160)))
+        },
+        contentAlignment = Alignment.Center,
+        label = "player_synced_lyric_banner",
+    ) { lineText ->
+        if (lineText != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(
+                    space = 8.dp,
+                    alignment = Alignment.CenterHorizontally,
+                ),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = lyricsPillContent.copy(alpha = 0.85f),
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = lineText,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 13.5.sp,
+                        lineHeight = 17.sp,
+                    ),
+                    fontWeight = FontWeight.SemiBold,
+                    color = lyricsPillContent,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(
+                    space = 8.dp,
+                    alignment = Alignment.CenterHorizontally,
+                ),
+            ) {
+                Text(
+                    text = stringResource(R.string.player_lyrics_button),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = lyricsPillContent,
+                )
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = lyricsPillContent,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
     }
 }

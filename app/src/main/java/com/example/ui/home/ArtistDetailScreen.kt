@@ -78,7 +78,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
 import com.example.model.AudioTrack
@@ -228,25 +228,25 @@ fun ArtistDetailScreen(
                         }
                     }
 
+                    StylizedArtistBannerBackground()
                     if (safeBannerBytes != null) {
-                        SubcomposeAsyncImage(
-                            model = ImageRequest.Builder(context)
+                        val bannerRequest = remember(context, safeBannerBytes, bannerCacheKey) {
+                            ImageRequest.Builder(context)
                                 .data(safeBannerBytes)
                                 .apply {
                                     if (bannerCacheKey != null) {
                                         memoryCacheKey(bannerCacheKey)
                                     }
                                 }
-                                .crossfade(true)
-                                .build(),
+                                .crossfade(220)
+                                .build()
+                        }
+                        AsyncImage(
+                            model = bannerRequest,
                             contentDescription = stringResource(R.string.cd_artist_banner, artist.name),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
-                            loading = { StylizedArtistBannerBackground() },
-                            error = { StylizedArtistBannerBackground() },
                         )
-                    } else {
-                        StylizedArtistBannerBackground()
                     }
 
                     if (artistMedia.isFetching && safeBannerBytes == null) {

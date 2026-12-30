@@ -247,16 +247,23 @@
     <!-- Long-press track context menu -->
     <string name="track_action_delete">Borrar archivo</string>
     <string name="track_action_delete_desc">Mover a archivos eliminados (15 días)</string>
-    <string name="track_action_rename">Renombrar archivo</string>
-    <string name="track_action_rename_desc">Cambiar título o artista en la biblioteca</string>
+    <string name="track_action_rename">Editar canción</string>
+    <string name="track_action_rename_desc">Cambiar título, artista o portada en el archivo</string>
+    <string name="track_action_artwork">Añadir o cambiar portada</string>
+    <string name="track_action_artwork_desc">Guardar imagen dentro del archivo MP3</string>
     <string name="track_action_hide">Ocultar archivo</string>
     <string name="track_action_hide_desc">Ocultar de tus listas sin eliminarlo</string>
     <string name="track_action_info">Ver información del archivo</string>
     <string name="track_action_info_desc">Detalles, duración, peso y reproducciones</string>
     <string name="track_action_playlist_desc">Guardar en una de tus playlists</string>
-    <string name="dialog_rename_title">Renombrar canción</string>
+    <string name="dialog_rename_title">Editar canción</string>
     <string name="dialog_rename_song_label">Nombre de la canción</string>
     <string name="dialog_rename_artist_label">Artista</string>
+    <string name="dialog_artwork_label">Portada</string>
+    <string name="dialog_artwork_add">Añadir portada</string>
+    <string name="dialog_artwork_change">Cambiar portada</string>
+    <string name="dialog_artwork_hint">La imagen se guardará dentro del archivo MP3.</string>
+    <string name="dialog_artwork_selected">Nueva portada lista para guardar</string>
     <string name="dialog_info_title">Información del archivo</string>
     <string name="info_label_title">Título</string>
     <string name="info_label_artist">Artista</string>
@@ -269,8 +276,9 @@
     <string name="msg_track_hidden">Canción movida a Archivos ocultos.</string>
     <string name="msg_track_trashed">Movida a Archivos eliminados (se conservará 15 días).</string>
     <string name="msg_track_renamed">Archivo renombrado.</string>
-    <string name="msg_track_renamed_embedded_mp3">Nombre y artista actualizados en el archivo MP3.</string>
-    <string name="msg_track_renamed_unsupported">Actualizado en la app. La edición de metadata en archivo está disponible para MP3.</string>
+    <string name="msg_track_renamed_embedded_mp3">Cambios guardados dentro del archivo MP3.</string>
+    <string name="msg_track_artwork_embedded_mp3">Portada guardada dentro del archivo MP3.</string>
+    <string name="msg_track_renamed_unsupported">Actualizado en la app. La edición dentro del archivo solo está disponible para MP3.</string>
     <string name="msg_track_renamed_app_only">Actualizado en la app (sin permiso para editar el archivo).</string>
 
     <!-- Settings Hub & Sub-screens -->
@@ -310,6 +318,9 @@
     <string name="audio_skip_silence_desc">Salta automáticamente tramos completamente mudos.</string>
     <string name="audio_fade_pause_title">Fundido suave al pausar</string>
     <string name="audio_fade_pause_desc">Baja y sube el volumen gradualmente al pausar o reanudar.</string>
+    <string name="audio_fade_duration_label">Duración del fundido</string>
+    <string name="audio_fade_duration_instant">Instantáneo</string>
+    <string name="audio_fade_duration_ms">%1$d ms</string>
     <string name="audio_open_eq_title">Ecualizador Pro y Slowed + Reverb</string>
     <string name="audio_open_eq_desc">Ajusta las 10 bandas, Bass Boost y efecto Slowed + Reverb.</string>
 
@@ -421,6 +432,12 @@
     <string name="drive_auth_internal_error">Google Play Services rechazó el acceso directo (código 8). Usa \"Enviar a Drive u otra app\" arriba para subir tu respaldo a Google Drive sin errores.</string>
     <string name="drive_auth_config_error">Esta compilación no tiene acceso OAuth directo (código 10). Usa \"Enviar a Drive u otra app\" arriba para guardar en Drive o cualquier otra app.</string>
     <string name="drive_auth_blocked_fallback">No se pudo completar el acceso directo con esta cuenta de Google. Si es un correo distinto al administrador, verifica que la pantalla OAuth en Google Cloud esté publicada en producción o usa \"Enviar a Drive u otra app\".</string>
+    <string name="drive_beta_title">Sección en prueba</string>
+    <string name="drive_beta_body">Esta sección está en prueba. Si quieres probarla y acceder a este contenido, envíanos tu correo vinculado a Google Drive.</string>
+    <string name="drive_beta_button">Enviar correo por Gmail</string>
+    <string name="drive_beta_email_subject">Acceso a prueba de respaldo en Google Drive - SoundDeck</string>
+    <string name="drive_beta_email_body">Hola, quiero probar la sección de respaldo en Google Drive de SoundDeck.\n\nMi correo vinculado a Google Drive es: </string>
+    <string name="drive_beta_no_mail_app">No se encontró Gmail ni otra app de correo instalada.</string>
 
     <!-- Queue ("Fila") Overlay -->
     <string name="queue_title">Fila</string>
@@ -479,15 +496,10 @@
     <string name="player_menu_speed">Velocidad</string>
     <string name="player_menu_ringtone">Establecer como tono de llamada</string>
     <string name="player_menu_sleep_timer">Temporizador para dormir</string>
-    <string name="player_menu_power_saving">Modo de ahorro de energía</string>
     <string name="player_menu_hide">Ocultar</string>
     <string name="player_menu_delete">Borrar</string>
     <string name="cd_edit_track_info">Editar título y artista</string>
     <string name="cd_collapse_menu">Cerrar menú</string>
-    <string name="power_saving_on_badge">Activado</string>
-    <string name="power_saving_player_pill">Ahorro de energía</string>
-    <string name="msg_power_saving_on">Modo de ahorro de energía activado.</string>
-    <string name="msg_power_saving_off">Modo de ahorro de energía desactivado.</string>
     <string name="msg_share_chooser_title">Compartir canción</string>
     <string name="msg_share_error">No se pudo compartir este archivo de audio.</string>
     <string name="msg_ringtone_success">\"%1$s\" establecida como tono de llamada.</string>
@@ -609,12 +621,6 @@
     <string name="cd_transition_preview_stop">Detener vista previa de transición</string>
     <string name="cd_transition_bars_selector">Seleccionar compases de transición</string>
     <string name="transition_smart_badge">IA Local · %1$d/100</string>
-    <string name="transition_online_ai_badge">IA Online · %1$d/100</string>
-    <string name="transition_online_ai_button">IA Online</string>
-    <string name="transition_online_ai_loading">Pensando mix…</string>
-    <string name="transition_online_ai_timeout">La IA online tardó demasiado. Inténtalo de nuevo.</string>
-    <string name="transition_online_ai_error">No se pudo conectar con la IA online.</string>
-    <string name="cd_transition_online_ai">Sugerir transición inteligente con IA online</string>
     <string name="transition_live_banner">Transición en directo</string>
     <string name="playlist_mix_toggle">Mix</string>
     <string name="playlist_mix_badge">MIX</string>
