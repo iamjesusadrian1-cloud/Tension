@@ -655,51 +655,10 @@ private fun QueueTrackRow(
 
 @Composable
 private fun PlayingEqualizerBars(isPlaying: Boolean) {
-    val staticHeights = remember { listOf(0.35f, 0.55f, 0.4f, 0.3f) }
-    val originBottom = remember { TransformOrigin(0.5f, 1f) }
-    val animatedStates = if (isPlaying) {
-        val infiniteTransition = rememberInfiniteTransition(label = "queue_eq_bars")
-        listOf(
-            infiniteTransition.animateFloat(
-                initialValue = 0.35f,
-                targetValue = 1.0f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(420, easing = LinearEasing),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-                label = "bar1",
-            ),
-            infiniteTransition.animateFloat(
-                initialValue = 0.9f,
-                targetValue = 0.3f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(360, easing = LinearEasing),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-                label = "bar2",
-            ),
-            infiniteTransition.animateFloat(
-                initialValue = 0.45f,
-                targetValue = 1.0f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(500, easing = LinearEasing),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-                label = "bar3",
-            ),
-            infiniteTransition.animateFloat(
-                initialValue = 0.75f,
-                targetValue = 0.28f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(390, easing = LinearEasing),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-                label = "bar4",
-            ),
-        )
-    } else {
-        null
+    val heights = remember(isPlaying) {
+        if (isPlaying) listOf(0.55f, 0.95f, 0.7f, 0.45f) else listOf(0.35f, 0.55f, 0.4f, 0.3f)
     }
+    val originBottom = remember { TransformOrigin(0.5f, 1f) }
 
     Row(
         verticalAlignment = Alignment.Bottom,
@@ -707,14 +666,12 @@ private fun PlayingEqualizerBars(isPlaying: Boolean) {
         modifier = Modifier.height(18.dp),
     ) {
         for (i in 0 until 4) {
-            val animState = animatedStates?.get(i)
-            val restHeight = staticHeights[i]
             Box(
                 modifier = Modifier
                     .width(4.dp)
                     .fillMaxHeight()
                     .graphicsLayer {
-                        scaleY = (animState?.value ?: restHeight).coerceIn(0.22f, 1f)
+                        scaleY = heights[i]
                         transformOrigin = originBottom
                     }
                     .clip(CircleShape)
@@ -733,24 +690,16 @@ private fun QueueModePillButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val containerColor by animateColorAsState(
-        targetValue = if (isSelected) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.9f)
-        },
-        animationSpec = tween(180),
-        label = "queue_pill_bg",
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (isSelected) {
-            MaterialTheme.colorScheme.onPrimary
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
-        animationSpec = tween(180),
-        label = "queue_pill_fg",
-    )
+    val containerColor = if (isSelected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.9f)
+    }
+    val contentColor = if (isSelected) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
 
     Surface(
         onClick = onClick,

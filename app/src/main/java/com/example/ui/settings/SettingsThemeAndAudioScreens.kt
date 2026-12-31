@@ -373,7 +373,7 @@ fun AudioSettingsSubScreen(
                         onCheckedChange = onFadeOnPauseChange,
                         testTag = "audio_fade_pause_switch",
                     )
-                    AnimatedVisibility(visible = audioSettings.fadeOnPauseEnabled) {
+                    if (audioSettings.fadeOnPauseEnabled) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()

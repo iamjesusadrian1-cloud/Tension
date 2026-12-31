@@ -148,11 +148,7 @@ private fun OnlineStatusDot(
     borderColor: Color,
     modifier: Modifier = Modifier,
 ) {
-    val dotColor by animateColorAsState(
-        targetValue = if (isOnline) StatusOnlineColor else StatusOfflineColor,
-        animationSpec = tween(durationMillis = 240),
-        label = "profile_connection_dot_color",
-    )
+    val dotColor = if (isOnline) StatusOnlineColor else StatusOfflineColor
     val statusDescription = stringResource(
         if (isOnline) R.string.cd_connection_online else R.string.cd_connection_offline,
     )
@@ -200,11 +196,7 @@ fun ProfileHeaderButton(
                 color = if (isMenuOpen) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.12f),
             ),
         ) {
-            Crossfade(
-                targetState = Triple(avatarFile, isMenuOpen, initialChar),
-                animationSpec = tween(180),
-                label = "profile_button_content",
-            ) { (file, open, initial) ->
+            Triple(avatarFile, isMenuOpen, initialChar).let { (file, open, initial) ->
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
@@ -284,11 +276,7 @@ fun ProfileMenuOverlay(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        AnimatedVisibility(
-            visible = visible,
-            enter = fadeIn(tween(220)),
-            exit = fadeOut(tween(180)),
-        ) {
+        if (visible) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -313,22 +301,7 @@ fun ProfileMenuOverlay(
                     .padding(top = 6.dp, end = 14.dp, start = 14.dp),
                 contentAlignment = Alignment.TopEnd,
             ) {
-                AnimatedVisibility(
-                    visible = visible,
-                    enter = scaleIn(
-                        initialScale = 0.16f,
-                        transformOrigin = TransformOrigin(0.92f, 0.05f),
-                        animationSpec = spring(
-                            dampingRatio = 0.80f,
-                            stiffness = 390f,
-                        ),
-                    ) + fadeIn(tween(160)),
-                    exit = scaleOut(
-                        targetScale = 0.16f,
-                        transformOrigin = TransformOrigin(0.92f, 0.05f),
-                        animationSpec = tween(190),
-                    ) + fadeOut(tween(150)),
-                ) {
+                if (visible) {
                     Surface(
                         modifier = Modifier
                             .width(276.dp)

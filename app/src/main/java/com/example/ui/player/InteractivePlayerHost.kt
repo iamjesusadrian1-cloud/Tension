@@ -1,8 +1,6 @@
 package com.example.ui.player
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -85,21 +83,8 @@ fun InteractivePlayerHost(
     val keyboardController = LocalSoftwareKeyboardController.current
 
     val isLowRam = LocalLowRamDevice.current
-    val openTweenSpec = remember(isLowRam) {
-        tween<Float>(
-            durationMillis = if (isLowRam) 170 else 200,
-            easing = FastOutSlowInEasing,
-        )
-    }
-    val closeTweenSpec = remember(isLowRam) {
-        tween<Float>(
-            durationMillis = if (isLowRam) 150 else 180,
-            easing = FastOutSlowInEasing,
-        )
-    }
 
-    // Read Animatable value via derivedStateOf so expansion only recomposes at visibility boundaries,
-    // keeping all 60/120fps motion purely on GPU graphicsLayer transforms.
+    // Read Animatable value via derivedStateOf so expansion only recomposes at visibility boundaries.
     val currentShowMiniPlayer by rememberUpdatedState(showMiniPlayer)
     val showScrim by remember { derivedStateOf { expansion.value > 0.004f && expansion.value < 0.995f } }
     val showMini by remember { derivedStateOf { currentShowMiniPlayer && expansion.value < 0.45f } }
@@ -112,11 +97,8 @@ fun InteractivePlayerHost(
             keyboardController?.hide()
         }
         val target = if (isPlayerExpanded) 1f else 0f
-        if (expansion.targetValue != target || kotlin.math.abs(expansion.value - target) > 0.001f) {
-            expansion.animateTo(
-                targetValue = target,
-                animationSpec = if (isPlayerExpanded) openTweenSpec else closeTweenSpec,
-            )
+        if (expansion.value != target) {
+            expansion.snapTo(target)
         }
     }
 
@@ -174,11 +156,8 @@ fun InteractivePlayerHost(
                                 onCollapsePlayer()
                             }
                         } else {
-                            coroutineScope.launch {
-                                expansion.animateTo(
-                                    targetValue = if (shouldExpand) 1f else 0f,
-                                    animationSpec = if (shouldExpand) openTweenSpec else closeTweenSpec,
-                                )
+                            coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                expansion.snapTo(if (shouldExpand) 1f else 0f)
                             }
                         }
                     },
@@ -238,11 +217,8 @@ fun InteractivePlayerHost(
                                 onExpandPlayer()
                             }
                         } else {
-                            coroutineScope.launch {
-                                expansion.animateTo(
-                                    targetValue = if (shouldCollapse) 0f else 1f,
-                                    animationSpec = if (shouldCollapse) closeTweenSpec else openTweenSpec,
-                                )
+                            coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                expansion.snapTo(if (shouldCollapse) 0f else 1f)
                             }
                         }
                     },

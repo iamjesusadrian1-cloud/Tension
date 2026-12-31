@@ -172,11 +172,7 @@ fun SongListScreen(
             }
         }
 
-        AnimatedVisibility(
-            visible = isSortMenuOpen,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut(),
-        ) {
+        if (isSortMenuOpen) {
             SortOrderMiniMenu(
                 currentSortOrder = currentSortOrder,
                 onSelectSortOrder = { order ->
@@ -378,16 +374,7 @@ fun SongListItem(
 private fun LibraryLoadingSkeleton(
     modifier: Modifier = Modifier,
 ) {
-    val pulse = rememberInfiniteTransition(label = "library_skeleton_pulse")
-    val alpha by pulse.animateFloat(
-        initialValue = 0.28f,
-        targetValue = 0.62f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 850),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "skeleton_alpha",
-    )
+    val alpha = 0.42f
 
     Column(
         modifier = modifier.testTag("library_loading_skeleton"),

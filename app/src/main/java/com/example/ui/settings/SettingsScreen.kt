@@ -211,11 +211,7 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.TopCenter,
             ) {
-                AnimatedContent(
-                    targetState = activePage,
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
-                    label = "settings_subpage",
-                ) { page ->
+                activePage.let { page ->
                     when (page) {
                         SettingsSubPage.HUB -> {
                             SettingsHubList(

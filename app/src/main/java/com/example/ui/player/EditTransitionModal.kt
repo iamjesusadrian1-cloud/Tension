@@ -198,11 +198,7 @@ fun EditTransitionModal(
         )
     }
 
-    val canvasBorderColor by animateColorAsState(
-        targetValue = if (previewState.isPlaying) AutoMixEmerald else Color.White.copy(alpha = 0.08f),
-        animationSpec = tween(220),
-        label = "transition_canvas_glow",
-    )
+    val canvasBorderColor = if (previewState.isPlaying) AutoMixEmerald else Color.White.copy(alpha = 0.08f)
 
     Dialog(
         onDismissRequest = {

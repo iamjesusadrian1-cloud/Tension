@@ -103,21 +103,9 @@ private fun tuneMainUiStop(
 fun Modifier.axiomMainGradientBackground(): Modifier = composed {
     val spec = LocalAxiomGradientSpec.current
     val isSingleSolidBlack = spec.rawColors.size == 1 && spec.rawColors[0].isVeryDark()
-    val gradTop by animateColorAsState(
-        targetValue = spec.topColor,
-        animationSpec = tween(durationMillis = 200),
-        label = "axiom_main_grad_top",
-    )
-    val gradMid by animateColorAsState(
-        targetValue = spec.midColor,
-        animationSpec = tween(durationMillis = 200),
-        label = "axiom_main_grad_mid",
-    )
-    val gradBot by animateColorAsState(
-        targetValue = spec.bottomColor,
-        animationSpec = tween(durationMillis = 200),
-        label = "axiom_main_grad_bot",
-    )
+    val gradTop = spec.topColor
+    val gradMid = spec.midColor
+    val gradBot = spec.bottomColor
 
     if (isSingleSolidBlack) {
         this.background(Color.Black)

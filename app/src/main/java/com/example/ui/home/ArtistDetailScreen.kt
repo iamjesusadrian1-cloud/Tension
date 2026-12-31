@@ -238,7 +238,7 @@ fun ArtistDetailScreen(
                                         memoryCacheKey(bannerCacheKey)
                                     }
                                 }
-                                .crossfade(220)
+                                .crossfade(false)
                                 .build()
                         }
                         AsyncImage(

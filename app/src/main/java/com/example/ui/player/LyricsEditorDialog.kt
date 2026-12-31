@@ -528,7 +528,7 @@ fun LyricsEditorDialog(
                                                     val lastVisibleIdx = visible.lastOrNull()?.index ?: 0
                                                     if (index >= lastVisibleIdx - 1 && index + 1 < editorLines.size) {
                                                         coroutineScope.launch {
-                                                            listState.animateScrollToItem((index - 1).coerceAtLeast(0))
+                                                            listState.scrollToItem((index - 1).coerceAtLeast(0))
                                                         }
                                                     }
                                                 }
@@ -561,15 +561,11 @@ fun LyricsEditorDialog(
                                         }
 
                                         // Right lyric card (tap to edit text/time; trailing ▶ seeks to timestamp)
-                                        val cardBg by animateColorAsState(
-                                            targetValue = if (isActive) {
-                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                                            } else {
-                                                Color.Transparent
-                                            },
-                                            animationSpec = tween(160),
-                                            label = "sync_row_bg",
-                                        )
+                                        val cardBg = if (isActive) {
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                        } else {
+                                            Color.Transparent
+                                        }
                                         val borderColor = if (isActive) {
                                             MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
                                         } else {
@@ -788,15 +784,11 @@ private fun ModeSegmentChip(
     testTag: String,
     onClick: () -> Unit,
 ) {
-    val bg by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.surfaceContainerHighest
-        } else {
-            Color.Transparent
-        },
-        animationSpec = tween(160),
-        label = "mode_chip_bg",
-    )
+    val bg = if (selected) {
+        MaterialTheme.colorScheme.surfaceContainerHighest
+    } else {
+        Color.Transparent
+    }
 
     Surface(
         onClick = onClick,

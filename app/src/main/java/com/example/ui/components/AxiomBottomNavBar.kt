@@ -98,32 +98,21 @@ fun AxiomBottomNavBar(
                 val tabWidthDp = ((maxWidth - totalSpacingDp) / visibleSections.size).coerceAtLeast(0.dp)
                 val stepPx = with(density) { (tabWidthDp + itemSpacing).toPx() }
 
-                val pillOffsetPx = animateFloatAsState(
-                    targetValue = clampedSelectedIndex * stepPx,
-                    animationSpec = tween(
-                        durationMillis = 180,
-                        easing = FastOutSlowInEasing,
-                    ),
-                    label = "nav_sliding_pill_offset",
-                )
-                val pillAlpha = animateFloatAsState(
-                    targetValue = if (hasActiveTab) 1f else 0f,
-                    animationSpec = tween(durationMillis = 160),
-                    label = "nav_sliding_pill_alpha",
-                )
+                val pillOffsetPx = clampedSelectedIndex * stepPx
 
-                // Single GPU-translated sliding pill indicator (hides cleanly when Stats is open from Profile)
-                Box(
-                    modifier = Modifier
-                        .width(tabWidthDp)
-                        .fillMaxHeight()
-                        .graphicsLayer {
-                            translationX = pillOffsetPx.value
-                            alpha = pillAlpha.value
-                        }
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.14f)),
-                )
+                // Single static pill indicator (hides immediately when Stats is open from Profile)
+                if (hasActiveTab) {
+                    Box(
+                        modifier = Modifier
+                            .width(tabWidthDp)
+                            .fillMaxHeight()
+                            .graphicsLayer {
+                                translationX = pillOffsetPx
+                            }
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.14f)),
+                    )
+                }
 
                 Row(
                     modifier = Modifier.fillMaxSize(),
@@ -135,27 +124,11 @@ fun AxiomBottomNavBar(
                         val interactionSource = remember { MutableInteractionSource() }
                         val isPressed by interactionSource.collectIsPressedAsState()
 
-                        val iconTint by animateColorAsState(
-                            targetValue = if (isSelected) {
-                                Color.White
-                            } else {
-                                Color.White.copy(alpha = 0.56f)
-                            },
-                            animationSpec = tween(durationMillis = 180),
-                            label = "nav_icon_tint",
-                        )
-                        val iconScale = animateFloatAsState(
-                            targetValue = when {
-                                isPressed -> 0.88f
-                                isSelected -> 1.10f
-                                else -> 1.0f
-                            },
-                            animationSpec = tween(
-                                durationMillis = 140,
-                                easing = FastOutSlowInEasing,
-                            ),
-                            label = "nav_icon_scale",
-                        )
+                        val iconTint = if (isSelected) {
+                            Color.White
+                        } else {
+                            Color.White.copy(alpha = 0.56f)
+                        }
 
                         Box(
                             modifier = Modifier
@@ -174,11 +147,6 @@ fun AxiomBottomNavBar(
                         ) {
                             val contentDesc = stringResource(section.titleRes)
                             Box(
-                                modifier = Modifier.graphicsLayer {
-                                    val s = iconScale.value
-                                    scaleX = s
-                                    scaleY = s
-                                },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 when (section) {

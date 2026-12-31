@@ -229,22 +229,16 @@ fun EqualizerScreen(
                         ) {
                             items(EqualizerPreset.entries, key = { it.name }) { preset ->
                                 val selected = state.preset == preset
-                                val bgColor by animateColorAsState(
-                                    targetValue = if (selected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.surface
-                                    },
-                                    label = "eq_preset_bg",
-                                )
-                                val fgColor by animateColorAsState(
-                                    targetValue = if (selected) {
-                                        MaterialTheme.colorScheme.onPrimary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    label = "eq_preset_fg",
-                                )
+                                val bgColor = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.surface
+                                }
+                                val fgColor = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
                                 Surface(
                                     modifier = Modifier
                                         .defaultMinSize(minHeight = 42.dp)
@@ -771,10 +765,7 @@ private fun SlowedReverbCard(
     onReverbLevelChange: (Float) -> Unit,
 ) {
     val accent = MaterialTheme.colorScheme.primary
-    val borderColor by animateColorAsState(
-        targetValue = if (enabled) accent.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant,
-        label = "slowed_reverb_border",
-    )
+    val borderColor = if (enabled) accent.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant
     val containerBrush = if (enabled) {
         Brush.verticalGradient(
             listOf(
@@ -845,7 +836,7 @@ private fun SlowedReverbCard(
                 )
             }
 
-            AnimatedVisibility(visible = enabled) {
+            if (enabled) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),

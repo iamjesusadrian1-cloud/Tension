@@ -409,13 +409,7 @@ class MainActivity : ComponentActivity() {
                         .axiomMainGradientBackground(),
                 ) {
                     // Base browse layer (always stays mounted behind rising MiniPlayer / Full Player)
-                    AnimatedContent(
-                        targetState = underlyingDestination,
-                        transitionSpec = {
-                            fadeIn(tween(200)) togetherWith fadeOut(tween(180))
-                        },
-                        label = "axiom_browse_destination",
-                    ) { destination ->
+                    underlyingDestination.let { destination ->
                         when (destination) {
                             AxiomDestination.HOME -> {
                                 HomeScreen(
@@ -566,10 +560,7 @@ class MainActivity : ComponentActivity() {
                         uiState.currentDestination != AxiomDestination.EQUALIZER &&
                         uiState.currentDestination != AxiomDestination.STATS
 
-                    AnimatedVisibility(
-                        visible = showBottomNavBar,
-                        enter = slideInVertically { it } + fadeIn(tween(180)),
-                        exit = slideOutVertically { it } + fadeOut(tween(150)),
+                    if (showBottomNavBar) Box(
                         modifier = Modifier.align(Alignment.BottomCenter),
                     ) {
                         AxiomBottomNavBar(
@@ -732,11 +723,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     // Top full-screen routes (Equalizer & Settings)
-                    AnimatedVisibility(
-                        visible = uiState.currentDestination == AxiomDestination.EQUALIZER,
-                        enter = slideInHorizontally(tween(260)) { it / 3 } + fadeIn(tween(220)),
-                        exit = slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(180)),
-                    ) {
+                    if (uiState.currentDestination == AxiomDestination.EQUALIZER) {
                         EqualizerScreen(
                             state = uiState.equalizer,
                             dspEngineType = uiState.dspEngineType,
@@ -755,11 +742,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    AnimatedVisibility(
-                        visible = uiState.currentDestination == AxiomDestination.SETTINGS,
-                        enter = fadeIn(tween(200)),
-                        exit = fadeOut(tween(180)),
-                    ) {
+                    if (uiState.currentDestination == AxiomDestination.SETTINGS) {
                         SettingsScreen(
                             activePalette = uiState.activePalette,
                             customAccent = uiState.customAccent,
@@ -810,11 +793,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    AnimatedVisibility(
-                        visible = uiState.currentDestination == AxiomDestination.STATS,
-                        enter = slideInHorizontally { it / 3 } + fadeIn(tween(220)),
-                        exit = slideOutHorizontally { it / 3 } + fadeOut(tween(180)),
-                    ) {
+                    if (uiState.currentDestination == AxiomDestination.STATS) {
                         StatsScreen(
                             userDisplayName = uiState.userDisplayName,
                             userAvatarPath = uiState.userAvatarPath,
@@ -829,11 +808,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    AnimatedVisibility(
-                        visible = uiState.currentDestination == AxiomDestination.DEVELOPER_MENU,
-                        enter = fadeIn(tween(200)),
-                        exit = fadeOut(tween(180)),
-                    ) {
+                    if (uiState.currentDestination == AxiomDestination.DEVELOPER_MENU) {
                         DeveloperMenuScreen(
                             demoModeEnabled = uiState.demoModeEnabled,
                             customHeaderName = uiState.customAppHeaderName,

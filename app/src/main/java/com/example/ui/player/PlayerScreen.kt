@@ -67,6 +67,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -177,22 +178,9 @@ fun PlayerScreen(
         )
     }
 
-    val gradAnimMs = 220
-    val gradTopState = animateColorAsState(
-        targetValue = coverPalette.primary,
-        animationSpec = tween(durationMillis = gradAnimMs),
-        label = "player_grad_top",
-    )
-    val gradMidState = animateColorAsState(
-        targetValue = coverPalette.secondary,
-        animationSpec = tween(durationMillis = gradAnimMs),
-        label = "player_grad_mid",
-    )
-    val gradBotState = animateColorAsState(
-        targetValue = coverPalette.tertiary,
-        animationSpec = tween(durationMillis = gradAnimMs),
-        label = "player_grad_bot",
-    )
+    val gradTopState = rememberUpdatedState(coverPalette.primary)
+    val gradMidState = rememberUpdatedState(coverPalette.secondary)
+    val gradBotState = rememberUpdatedState(coverPalette.tertiary)
 
     val fgPrimary = Color.White
     val fgSecondary = Color.White.copy(alpha = 0.78f)
@@ -610,12 +598,6 @@ fun PlayerScreen(
                     Surface(
                         modifier = Modifier
                             .then(if (hasSyncedLyrics) Modifier.fillMaxWidth() else Modifier)
-                            .animateContentSize(
-                                animationSpec = tween(
-                                    durationMillis = 160,
-                                    easing = FastOutSlowInEasing,
-                                ),
-                            )
                             .defaultMinSize(minHeight = 48.dp)
                             .clip(RoundedCornerShape(999.dp))
                             .pointerInput(containerHeightPx) {
@@ -636,37 +618,19 @@ fun PlayerScreen(
                                         val shouldOpen = velocityY < -700f ||
                                             (velocityY <= 350f && lyricsExpansion.value > 0.22f)
                                         coroutineScope.launch {
-                                            lyricsExpansion.animateTo(
-                                                targetValue = if (shouldOpen) 1f else 0f,
-                                                animationSpec = tween(
-                                                    durationMillis = if (shouldOpen) 200 else 160,
-                                                    easing = FastOutSlowInEasing,
-                                                ),
-                                            )
+                                            lyricsExpansion.snapTo(if (shouldOpen) 1f else 0f)
                                         }
                                     },
                                     onDragCancel = {
                                         coroutineScope.launch {
-                                            lyricsExpansion.animateTo(
-                                                targetValue = 0f,
-                                                animationSpec = tween(
-                                                    durationMillis = 160,
-                                                    easing = FastOutSlowInEasing,
-                                                ),
-                                            )
+                                            lyricsExpansion.snapTo(0f)
                                         }
                                     },
                                 )
                             }
                             .clickable {
                                 coroutineScope.launch {
-                                    lyricsExpansion.animateTo(
-                                        targetValue = 1f,
-                                        animationSpec = tween(
-                                            durationMillis = 200,
-                                            easing = FastOutSlowInEasing,
-                                        ),
-                                    )
+                                    lyricsExpansion.snapTo(1f)
                                 }
                             }
                             .testTag("player_lyrics_button"),
@@ -733,24 +697,12 @@ fun PlayerScreen(
                                     val shouldOpen = velocityY < -700f ||
                                         (velocityY <= 350f && queueExpansion.value > 0.22f)
                                     coroutineScope.launch {
-                                        queueExpansion.animateTo(
-                                            targetValue = if (shouldOpen) 1f else 0f,
-                                            animationSpec = tween(
-                                                durationMillis = if (shouldOpen) 200 else 160,
-                                                easing = FastOutSlowInEasing,
-                                            ),
-                                        )
+                                        queueExpansion.snapTo(if (shouldOpen) 1f else 0f)
                                     }
                                 },
                                 onDragCancel = {
                                     coroutineScope.launch {
-                                        queueExpansion.animateTo(
-                                            targetValue = 0f,
-                                            animationSpec = tween(
-                                                durationMillis = 160,
-                                                easing = FastOutSlowInEasing,
-                                            ),
-                                        )
+                                        queueExpansion.snapTo(0f)
                                     }
                                 },
                             )
@@ -758,13 +710,7 @@ fun PlayerScreen(
                         .clickable {
                             coroutineScope.launch {
                                 lyricsExpansion.snapTo(0f)
-                                queueExpansion.animateTo(
-                                    targetValue = 1f,
-                                    animationSpec = tween(
-                                        durationMillis = 200,
-                                        easing = FastOutSlowInEasing,
-                                    ),
-                                )
+                                queueExpansion.snapTo(1f)
                             }
                         }
                         .testTag("player_repeat_button"),
@@ -815,24 +761,12 @@ fun PlayerScreen(
                 val shouldDismiss = velocityY > 750f ||
                     (velocityY >= -350f && lyricsExpansion.value < 0.72f)
                 coroutineScope.launch {
-                    lyricsExpansion.animateTo(
-                        targetValue = if (shouldDismiss) 0f else 1f,
-                        animationSpec = tween(
-                            durationMillis = if (shouldDismiss) 160 else 200,
-                            easing = FastOutSlowInEasing,
-                        ),
-                    )
+                    lyricsExpansion.snapTo(if (shouldDismiss) 0f else 1f)
                 }
             },
             onDismiss = {
                 coroutineScope.launch {
-                    lyricsExpansion.animateTo(
-                        targetValue = 0f,
-                        animationSpec = tween(
-                            durationMillis = 160,
-                            easing = FastOutSlowInEasing,
-                        ),
-                    )
+                    lyricsExpansion.snapTo(0f)
                 }
             },
             lyricsSyncStyle = lyricsSyncStyle,
@@ -860,24 +794,12 @@ fun PlayerScreen(
                 val shouldDismiss = velocityY > 750f ||
                     (velocityY >= -350f && queueExpansion.value < 0.72f)
                 coroutineScope.launch {
-                    queueExpansion.animateTo(
-                        targetValue = if (shouldDismiss) 0f else 1f,
-                        animationSpec = tween(
-                            durationMillis = if (shouldDismiss) 160 else 200,
-                            easing = FastOutSlowInEasing,
-                        ),
-                    )
+                    queueExpansion.snapTo(if (shouldDismiss) 0f else 1f)
                 }
             },
             onDismiss = {
                 coroutineScope.launch {
-                    queueExpansion.animateTo(
-                        targetValue = 0f,
-                        animationSpec = tween(
-                            durationMillis = 160,
-                            easing = FastOutSlowInEasing,
-                        ),
-                    )
+                    queueExpansion.snapTo(0f)
                 }
             },
         )
@@ -967,15 +889,7 @@ private fun PlayerSyncedLyricBanner(
         }
     }
 
-    AnimatedContent(
-        targetState = activeSyncedLine,
-        transitionSpec = {
-            (slideInVertically(tween(240)) { it / 3 } + fadeIn(tween(220))) togetherWith
-                (slideOutVertically(tween(180)) { -it / 3 } + fadeOut(tween(160)))
-        },
-        contentAlignment = Alignment.Center,
-        label = "player_synced_lyric_banner",
-    ) { lineText ->
+    activeSyncedLine.let { lineText ->
         if (lineText != null) {
             Row(
                 modifier = Modifier

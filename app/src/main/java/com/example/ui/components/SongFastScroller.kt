@@ -108,10 +108,7 @@ fun SongFastScroller(
         }
     }
 
-    AnimatedVisibility(
-        visible = isScrollerVisible,
-        enter = fadeIn(animationSpec = tween(160)),
-        exit = fadeOut(animationSpec = tween(180)),
+    if (isScrollerVisible) Box(
         modifier = modifier,
     ) {
         if (isAlphabetical) {
@@ -192,11 +189,7 @@ private fun AlphabetFastScroller(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            AnimatedVisibility(
-                visible = isDragging && draggedLetter != null,
-                enter = fadeIn() + scaleIn(initialScale = 0.8f),
-                exit = fadeOut() + scaleOut(targetScale = 0.8f),
-            ) {
+            if (isDragging && draggedLetter != null) {
                 Surface(
                     modifier = Modifier
                         .size(56.dp)
@@ -340,14 +333,8 @@ private fun ThumbSliderFastScroller(
     }
 
     val effectiveFraction = if (isDragging) dragFraction else scrollFraction
-    val thumbWidth by animateDpAsState(
-        targetValue = if (isDragging) 11.dp else 7.dp,
-        label = "slider_thumb_width",
-    )
-    val trackWidth by animateDpAsState(
-        targetValue = if (isDragging) 12.dp else 8.dp,
-        label = "slider_track_width",
-    )
+    val thumbWidth = if (isDragging) 11.dp else 7.dp
+    val trackWidth = if (isDragging) 12.dp else 8.dp
 
     BoxWithConstraints(
         modifier = modifier.testTag("song_fast_scroller_slider"),

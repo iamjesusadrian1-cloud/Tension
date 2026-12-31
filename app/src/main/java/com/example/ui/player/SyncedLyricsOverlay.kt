@@ -13,7 +13,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -230,23 +230,17 @@ fun SyncedLyricsOverlay(
                     val itemCenter = visibleItem.offset + visibleItem.size / 2
                     val delta = (itemCenter - viewportCenter).toFloat()
                     if (abs(delta) > 2f) {
-                        listState.animateScrollBy(
-                            value = delta,
-                            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
-                        )
+                        listState.scrollBy(delta)
                     }
                 } else {
-                    listState.animateScrollToItem(activeIndex)
+                    listState.scrollToItem(activeIndex)
                     val settledItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeIndex }
                     if (settledItem != null) {
                         val viewportCenter = (listState.layoutInfo.viewportStartOffset + listState.layoutInfo.viewportEndOffset) / 2
                         val itemCenter = settledItem.offset + settledItem.size / 2
                         val delta = (itemCenter - viewportCenter).toFloat()
                         if (abs(delta) > 2f) {
-                            listState.animateScrollBy(
-                                value = delta,
-                                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                            )
+                            listState.scrollBy(delta)
                         }
                     }
                 }
@@ -566,17 +560,6 @@ fun SyncedLyricsOverlay(
                                             0.dp
                                         }
 
-                                        val lineAlphaState = animateFloatAsState(
-                                            targetValue = targetAlpha,
-                                            animationSpec = tween(240, easing = FastOutSlowInEasing),
-                                            label = "lyric_line_alpha",
-                                        )
-                                        val lineScaleState = animateFloatAsState(
-                                            targetValue = targetScale,
-                                            animationSpec = tween(260, easing = FastOutSlowInEasing),
-                                            label = "lyric_line_scale",
-                                        )
-
                                         Text(
                                             text = line.text,
                                             style = MaterialTheme.typography.headlineSmall.copy(
@@ -588,10 +571,9 @@ fun SyncedLyricsOverlay(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .graphicsLayer {
-                                                    alpha = lineAlphaState.value
-                                                    val s = lineScaleState.value
-                                                    scaleX = s
-                                                    scaleY = s
+                                                    alpha = targetAlpha
+                                                    scaleX = targetScale
+                                                    scaleY = targetScale
                                                     transformOrigin = TransformOrigin(0f, 0.5f)
                                                 }
                                                 .then(
@@ -624,10 +606,7 @@ fun SyncedLyricsOverlay(
                 }
 
                 // Temporary floating bottom playback controls (shown on tap / scroll, auto-hides)
-                AnimatedVisibility(
-                    visible = showControls,
-                    enter = fadeIn(tween(200)) + slideInVertically(tween(220)) { it / 4 },
-                    exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 4 },
+                if (showControls) Box(
                     modifier = Modifier.align(Alignment.BottomCenter),
                 ) {
                     val sliderVal = if (isDraggingSlider) {

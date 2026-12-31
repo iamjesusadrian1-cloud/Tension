@@ -300,10 +300,7 @@ fun HomeScreen(
                                         .padding(horizontal = 4.dp)
                                         .testTag("home_app_title"),
                                 ) {
-                                    Crossfade(
-                                        targetState = useDarkMenuLogo,
-                                        label = "home_menu_logo_contrast",
-                                    ) { useDark ->
+                                    useDarkMenuLogo.let { useDark ->
                                         Image(
                                             painter = painterResource(
                                                 if (useDark) {
@@ -387,11 +384,7 @@ fun HomeScreen(
                         )
                     }
 
-                    AnimatedVisibility(
-                        visible = uiState.selectedNavSection == HomeNavSection.LIBRARY,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut(),
-                    ) {
+                    if (uiState.selectedNavSection == HomeNavSection.LIBRARY) {
                         TopLibraryTabRow(
                             selectedTab = activeLibraryTab,
                             allBlack = allBlack,
@@ -417,31 +410,7 @@ fun HomeScreen(
                 .padding(horizontal = tvOverscanHorizontal),
             contentAlignment = Alignment.TopCenter,
         ) {
-            AnimatedContent(
-                targetState = uiState.selectedNavSection,
-                transitionSpec = {
-                    val forward = targetState.ordinal >= initialState.ordinal
-                    val enter = slideInHorizontally(
-                        animationSpec = tween(240, easing = FastOutSlowInEasing),
-                    ) { fullWidth ->
-                        if (forward) fullWidth / 14 else -fullWidth / 14
-                    } + fadeIn(
-                        animationSpec = tween(210, easing = FastOutSlowInEasing),
-                    ) + scaleIn(
-                        initialScale = 0.985f,
-                        animationSpec = tween(240, easing = FastOutSlowInEasing),
-                    )
-                    val exit = slideOutHorizontally(
-                        animationSpec = tween(180, easing = FastOutSlowInEasing),
-                    ) { fullWidth ->
-                        if (forward) -fullWidth / 16 else fullWidth / 16
-                    } + fadeOut(
-                        animationSpec = tween(140),
-                    )
-                    (enter togetherWith exit) using SizeTransform(clip = false)
-                },
-                label = "home_nav_section_content",
-            ) { navSection ->
+            uiState.selectedNavSection.let { navSection ->
                 when (navSection) {
                     HomeNavSection.SONGS -> {
                         SongListScreen(
@@ -474,24 +443,7 @@ fun HomeScreen(
                     }
 
                     HomeNavSection.LIBRARY -> {
-                        AnimatedContent(
-                            targetState = activeLibraryTab,
-                            transitionSpec = {
-                                val forward = targetState.ordinal >= initialState.ordinal
-                                val enter = slideInHorizontally(
-                                    animationSpec = tween(220, easing = FastOutSlowInEasing),
-                                ) { fullWidth ->
-                                    if (forward) fullWidth / 16 else -fullWidth / 16
-                                } + fadeIn(tween(190, easing = FastOutSlowInEasing))
-                                val exit = slideOutHorizontally(
-                                    animationSpec = tween(160, easing = FastOutSlowInEasing),
-                                ) { fullWidth ->
-                                    if (forward) -fullWidth / 18 else fullWidth / 18
-                                } + fadeOut(tween(130))
-                                (enter togetherWith exit) using SizeTransform(clip = false)
-                            },
-                            label = "library_tab_content",
-                        ) { tab ->
+                        activeLibraryTab.let { tab ->
                             when (tab) {
                                 LibraryTab.ARTISTS, LibraryTab.SONGS -> {
                                     ArtistsTabView(
@@ -663,18 +615,12 @@ private fun TopLibraryTabRow(
     ) {
         listOf(LibraryTab.ARTISTS, LibraryTab.PLAYLISTS, LibraryTab.ALBUMS).forEach { tab ->
             val selected = tab == selectedTab
-            val textColor by animateColorAsState(
-                targetValue = if (selected) {
-                    Color.White
-                } else {
-                    Color.White.copy(alpha = 0.84f)
-                },
-                label = "top_tab_text",
-            )
-            val containerColor by animateColorAsState(
-                targetValue = if (selected) darkSelectedColor else darkUnselectedColor,
-                label = "top_tab_container",
-            )
+            val textColor = if (selected) {
+                Color.White
+            } else {
+                Color.White.copy(alpha = 0.84f)
+            }
+            val containerColor = if (selected) darkSelectedColor else darkUnselectedColor
 
             Surface(
                 modifier = Modifier

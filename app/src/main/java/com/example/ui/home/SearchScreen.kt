@@ -225,15 +225,13 @@ fun SearchTabContent(
         return
     }
 
-    AnimatedContent(
-        targetState = isSearchInputActive,
-        transitionSpec = { fadeIn() togetherWith fadeOut() },
-        label = "search_mode_transition",
+    Box(
         modifier = modifier
             .fillMaxSize()
             .widthIn(max = 760.dp)
             .testTag("search_tab_content"),
-    ) { active ->
+    ) {
+        val active = isSearchInputActive
         if (!active) {
             // Landing mode: Search pill bar + Albums 2-column grid (matching 133636.png)
             Column(modifier = Modifier.fillMaxSize()) {
