@@ -827,7 +827,7 @@ class PlaybackController(
                         }
                         accumulatedTrack = currentTrack
                         accumulatedMs += elapsedMs
-                        if (accumulatedMs >= 5000L) {
+                        if (accumulatedMs >= 30_000L) {
                             flushStats()
                         }
                     } else if (accumulatedMs > 0L) {

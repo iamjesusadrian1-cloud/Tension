@@ -98,6 +98,10 @@ fun rememberLibraryBottomPadding(hasMiniPlayer: Boolean): Dp {
     return navBarBottom + if (hasMiniPlayer) 174.dp else 94.dp
 }
 
+private val ArtworkShape12 = RoundedCornerShape(12.dp)
+private val ArtworkShape14 = RoundedCornerShape(14.dp)
+private val ArtworkShape22 = RoundedCornerShape(22.dp)
+
 @Composable
 fun TrackArtwork(
     albumArtUri: String?,
@@ -108,43 +112,46 @@ fun TrackArtwork(
     imageCacheKey: String? = null,
     decodeSizePx: Int = 168,
 ) {
-    val shape = RoundedCornerShape(cornerRadius.dp)
+    val shape = when (cornerRadius) {
+        12 -> ArtworkShape12
+        14 -> ArtworkShape14
+        22 -> ArtworkShape22
+        else -> remember(cornerRadius) { RoundedCornerShape(cornerRadius.dp) }
+    }
     val context = LocalContext.current
     val isLowRam = LocalLowRamDevice.current
-    Surface(
-        modifier = modifier.clip(shape),
-        shape = shape,
-        color = MaterialTheme.colorScheme.surfaceVariant,
+    val modelData: Any? = when {
+        imageBytes != null && imageBytes.isNotEmpty() -> imageBytes
+        !albumArtUri.isNullOrBlank() -> albumArtUri
+        else -> null
+    }
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
-        val modelData: Any? = when {
-            imageBytes != null && imageBytes.isNotEmpty() -> imageBytes
-            !albumArtUri.isNullOrBlank() -> albumArtUri
-            else -> null
-        }
-        Box(modifier = Modifier.fillMaxSize()) {
-            // Lightweight always-present fallback avoids SubcomposeAsyncImage subcomposition jank in LazyColumn.
-            ArtworkFallback()
-            if (modelData != null) {
-                val request = remember(context, modelData, imageCacheKey, decodeSizePx, isLowRam) {
-                    ImageRequest.Builder(context)
-                        .data(modelData)
-                        .size(decodeSizePx)
-                        .allowRgb565(isLowRam)
-                        .crossfade(false)
-                        .apply {
-                            if (!imageCacheKey.isNullOrBlank() && modelData is ByteArray) {
-                                memoryCacheKey("${imageCacheKey}_${modelData.size}")
-                            }
+        if (modelData != null) {
+            val request = remember(context, modelData, imageCacheKey, decodeSizePx, isLowRam) {
+                ImageRequest.Builder(context)
+                    .data(modelData)
+                    .size(decodeSizePx)
+                    .allowRgb565(isLowRam)
+                    .crossfade(false)
+                    .apply {
+                        if (!imageCacheKey.isNullOrBlank() && modelData is ByteArray) {
+                            memoryCacheKey("${imageCacheKey}_${modelData.size}")
                         }
-                        .build()
-                }
-                AsyncImage(
-                    model = request,
-                    contentDescription = stringResource(R.string.cd_album_art, title),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                    }
+                    .build()
             }
+            AsyncImage(
+                model = request,
+                contentDescription = stringResource(R.string.cd_album_art, title),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            ArtworkFallback()
         }
     }
 }

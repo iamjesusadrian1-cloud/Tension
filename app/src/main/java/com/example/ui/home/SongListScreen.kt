@@ -261,6 +261,9 @@ fun SongListScreen(
     }
 }
 
+private val SongRowShape = RoundedCornerShape(14.dp)
+private val SongArtOverlayShape = RoundedCornerShape(12.dp)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SongListItem(
@@ -276,7 +279,7 @@ fun SongListItem(
         modifier = modifier
             .fillMaxWidth()
             .testTag("song_item_${track.id}")
-            .clip(RoundedCornerShape(14.dp))
+            .clip(SongRowShape)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
@@ -291,12 +294,13 @@ fun SongListItem(
                     title = track.title,
                     modifier = Modifier.size(54.dp),
                     cornerRadius = 12,
+                    decodeSizePx = 112,
                 )
                 if (isCurrent) {
                     Box(
                         modifier = Modifier
                             .size(54.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(SongArtOverlayShape)
                             .background(MaterialTheme.colorScheme.background.copy(alpha = 0.56f)),
                         contentAlignment = Alignment.Center,
                     ) {

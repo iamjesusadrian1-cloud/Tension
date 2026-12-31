@@ -76,7 +76,7 @@ object DevicePerformance {
                         Bitmap.Config.ARGB_8888
                     },
                 )
-                .crossfade(if (lowRam) 160 else 220)
+                .crossfade(false)
                 .respectCacheHeaders(false)
                 .build()
 

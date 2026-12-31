@@ -108,12 +108,31 @@ fun SongFastScroller(
         }
     }
 
+    val trackBuckets = remember(tracks, isAlphabetical) {
+        if (isAlphabetical) tracks.map { resolveAlphabetBucket(it.title) } else emptyList()
+    }
+    val letterIndexMap = remember(trackBuckets) {
+        if (trackBuckets.isEmpty()) {
+            emptyMap()
+        } else {
+            buildMap<Char, Int> {
+                trackBuckets.forEachIndexed { index, bucket ->
+                    if (!containsKey(bucket)) {
+                        put(bucket, index)
+                    }
+                }
+            }
+        }
+    }
+
     if (isScrollerVisible) Box(
         modifier = modifier,
     ) {
         if (isAlphabetical) {
             AlphabetFastScroller(
-                tracks = tracks,
+                tracksSize = tracks.size,
+                trackBuckets = trackBuckets,
+                letterIndexMap = letterIndexMap,
                 listState = listState,
                 headerItemCount = headerItemCount,
                 isDragging = isScrollerDragging,
@@ -133,7 +152,9 @@ fun SongFastScroller(
 
 @Composable
 private fun AlphabetFastScroller(
-    tracks: List<AudioTrack>,
+    tracksSize: Int,
+    trackBuckets: List<Char>,
+    letterIndexMap: Map<Char, Int>,
     listState: LazyListState,
     headerItemCount: Int,
     isDragging: Boolean,
@@ -142,20 +163,6 @@ private fun AlphabetFastScroller(
 ) {
     val coroutineScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-
-    val trackBuckets = remember(tracks) {
-        tracks.map { resolveAlphabetBucket(it.title) }
-    }
-
-    val letterIndexMap = remember(trackBuckets) {
-        buildMap<Char, Int> {
-            trackBuckets.forEachIndexed { index, bucket ->
-                if (!containsKey(bucket)) {
-                    put(bucket, index)
-                }
-            }
-        }
-    }
 
     val currentVisibleLetter by remember(trackBuckets, listState, headerItemCount) {
         derivedStateOf {
@@ -182,7 +189,7 @@ private fun AlphabetFastScroller(
         }
         val latestDisplayChars by rememberUpdatedState(displayChars)
         val latestLetterMap by rememberUpdatedState(letterIndexMap)
-        val latestTracksSize by rememberUpdatedState(tracks.size)
+        val latestTracksSize by rememberUpdatedState(tracksSize)
         var railHeightPx by remember { mutableStateOf(0) }
 
         Row(
@@ -215,7 +222,7 @@ private fun AlphabetFastScroller(
                     .width(44.dp)
                     .padding(vertical = 4.dp)
                     .onSizeChanged { railHeightPx = it.height }
-                    .pointerInput(tracks, headerItemCount) {
+                    .pointerInput(tracksSize, headerItemCount) {
                         fun handleTouchY(yPos: Float) {
                             val chars = latestDisplayChars
                             val h = railHeightPx.coerceAtLeast(1)

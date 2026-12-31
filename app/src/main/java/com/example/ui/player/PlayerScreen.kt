@@ -73,8 +73,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
@@ -114,6 +116,7 @@ fun PlayerScreen(
     knownLyricsUris: Set<String> = emptySet(),
     snackbarHostState: SnackbarHostState? = null,
     onCollapse: () -> Unit,
+    getCurrentTranslationYPx: () -> Float = { 0f },
     onSwipeCollapseDrag: (deltaYPx: Float, containerHeightPx: Float) -> Unit = { _, _ -> },
     onSwipeCollapseEnd: (velocityYPx: Float, containerHeightPx: Float) -> Unit = { _, _ -> },
     onToggleFavorite: (AudioTrack) -> Unit,
@@ -190,21 +193,17 @@ fun PlayerScreen(
     val lyricsPillBorder = Color.White.copy(alpha = 0.28f)
     val lyricsPillContent = Color.White
 
-    val vignetteBrush = remember {
-        Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.00f to Color.Black.copy(alpha = 0.08f),
-                0.60f to Color.Black.copy(alpha = 0.15f),
-                1.00f to Color.Black.copy(alpha = 0.28f),
-            ),
-        )
-    }
-
     val gradTop = gradTopState.value
     val gradMid = gradMidState.value
     val gradBot = gradBotState.value
     val playerBgBrush = remember(gradTop, gradMid, gradBot) {
-        Brush.verticalGradient(colors = listOf(gradTop, gradMid, gradBot))
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.00f to lerp(gradTop, Color.Black, 0.08f),
+                0.55f to lerp(gradMid, Color.Black, 0.14f),
+                1.00f to lerp(gradBot, Color.Black, 0.28f),
+            ),
+        )
     }
 
     BoxWithConstraints(
@@ -212,7 +211,6 @@ fun PlayerScreen(
             .fillMaxSize()
             .drawBehind {
                 drawRect(brush = playerBgBrush)
-                drawRect(brush = vignetteBrush)
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -231,12 +229,21 @@ fun PlayerScreen(
                 .pointerInput(canSwipeCollapse, containerHeightPx) {
                     if (!canSwipeCollapse) return@pointerInput
                     val tracker = VelocityTracker()
+                    var lastScreenY = 0f
                     detectVerticalDragGestures(
-                        onDragStart = { tracker.resetTracking() },
-                        onVerticalDrag = { change, dragAmount ->
+                        onDragStart = { startOffset ->
+                            tracker.resetTracking()
+                            lastScreenY = startOffset.y + getCurrentTranslationYPx()
+                        },
+                        onVerticalDrag = { change, _ ->
                             change.consume()
-                            tracker.addPosition(change.uptimeMillis, change.position)
-                            onSwipeCollapseDrag(dragAmount, containerHeightPx)
+                            val screenY = change.position.y + getCurrentTranslationYPx()
+                            val realDeltaY = screenY - lastScreenY
+                            lastScreenY = screenY
+                            tracker.addPosition(change.uptimeMillis, Offset(change.position.x, screenY))
+                            if (realDeltaY != 0f) {
+                                onSwipeCollapseDrag(realDeltaY, containerHeightPx)
+                            }
                         },
                         onDragEnd = {
                             onSwipeCollapseEnd(tracker.calculateVelocity().y, containerHeightPx)

@@ -86,10 +86,8 @@ fun InteractivePlayerHost(
 
     // Read Animatable value via derivedStateOf so expansion only recomposes at visibility boundaries.
     val currentShowMiniPlayer by rememberUpdatedState(showMiniPlayer)
-    val showScrim by remember { derivedStateOf { expansion.value > 0.004f && expansion.value < 0.995f } }
-    val showMini by remember { derivedStateOf { currentShowMiniPlayer && expansion.value < 0.45f } }
+    val showMini by remember { derivedStateOf { currentShowMiniPlayer && expansion.value <= 0.02f } }
     val showFull by remember { derivedStateOf { expansion.value > 0.004f } }
-    val useRoundedTop by remember { derivedStateOf { expansion.value < 0.992f } }
 
     LaunchedEffect(isPlayerExpanded) {
         if (isPlayerExpanded) {
@@ -105,17 +103,8 @@ fun InteractivePlayerHost(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val containerHeightPx = with(density) { maxHeight.toPx().coerceAtLeast(1f) }
-
-        // Interactive dim scrim driven purely by graphicsLayer alpha (no per-frame Color allocation)
-        if (showScrim) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        alpha = expansion.value.coerceIn(0f, 1f) * 0.62f
-                    }
-                    .background(Color.Black),
-            )
+        val currentTranslationY: () -> Float = remember(containerHeightPx) {
+            { (1f - expansion.value.coerceIn(0f, 1f)) * containerHeightPx }
         }
 
         // Docked MiniPlayer with upward swipe-to-open gesture and subtle GPU sink/fade
@@ -165,25 +154,14 @@ fun InteractivePlayerHost(
             }
         }
 
-        // Full Player sheet expanding/collapsing purely via GPU transforms (no offscreen alpha buffer!)
+        // Full Player sheet expanding/collapsing purely via hardware translationY (zero clip/scale distortion)
         if (showFull) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
                         val p = expansion.value.coerceIn(0f, 1f)
-                        if (isLowRam) {
-                            // Pure hardware translate avoids per-frame rounded-rect clipping and offscreen RGBA buffers.
-                            translationY = (1f - p) * containerHeightPx
-                        } else {
-                            translationY = (1f - p) * containerHeightPx * 0.65f
-                            val cardScale = 0.92f + (0.08f * p)
-                            scaleX = cardScale
-                            scaleY = cardScale
-                            transformOrigin = TransformOrigin(0.5f, 0.92f)
-                            shape = if (useRoundedTop) PlayerSheetRoundedShape else RectangleShape
-                            clip = useRoundedTop
-                        }
+                        translationY = (1f - p) * containerHeightPx
                     },
             ) {
                 PlayerScreen(
@@ -200,6 +178,7 @@ fun InteractivePlayerHost(
                     onCollapse = {
                         onCollapsePlayer()
                     },
+                    getCurrentTranslationYPx = currentTranslationY,
                     onSwipeCollapseDrag = { deltaY, heightPx ->
                         coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
                             val next = (expansion.value - deltaY / heightPx).coerceIn(0f, 1f)
