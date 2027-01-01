@@ -235,10 +235,13 @@ fun AddSongsToPlaylistDialog(
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(20.dp),
                                     )
-                                    if (!track.albumArtUri.isNullOrBlank()) {
-                                        val req = remember(context, track.albumArtUri) {
+                                    if (!track.albumArtUri.isNullOrBlank() &&
+                                        !com.example.platform.FailedArtworkCache.isFailed(track.albumArtUri)
+                                    ) {
+                                        val artUri = track.albumArtUri
+                                        val req = remember(context, artUri) {
                                             ImageRequest.Builder(context)
-                                                .data(track.albumArtUri)
+                                                .data(artUri)
                                                 .size(128)
                                                 .build()
                                         }
@@ -246,6 +249,7 @@ fun AddSongsToPlaylistDialog(
                                             model = req,
                                             contentDescription = track.title,
                                             contentScale = ContentScale.Crop,
+                                            onError = { com.example.platform.FailedArtworkCache.markFailed(artUri) },
                                             modifier = Modifier.fillMaxSize(),
                                         )
                                     }

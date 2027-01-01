@@ -27,6 +27,10 @@ object LrclibClient {
     private const val USER_AGENT = "SoundDeck/1.0 (https://sounddeck.app)"
     private const val BASE_GET_URL = "https://lrclib.net/api/get"
     private const val BASE_SEARCH_URL = "https://lrclib.net/api/search"
+    private val VOICE_NOTE_TITLE_REGEX = Regex(
+        pattern = "^(?:AUD|PTT|REC|VID|VOICE|AUDIO)[-_ ]?\\d{6,}[-_ ]?(?:WA)?\\d*$",
+        option = RegexOption.IGNORE_CASE,
+    )
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -46,6 +50,9 @@ object LrclibClient {
             !rawArtist.equals("Artista desconocido", ignoreCase = true) &&
             !rawArtist.equals("Unknown artist", ignoreCase = true) &&
             !rawArtist.equals("<unknown>", ignoreCase = true)
+        if (!hasRealArtist && VOICE_NOTE_TITLE_REGEX.matches(rawTitle)) {
+            return@withContext LrclibFetchResult.NotFound
+        }
         val cleanArtist = if (hasRealArtist) cleanArtistField(rawArtist) else ""
         val targetDurationSec = if (track.durationMs > 0L) (track.durationMs / 1000.0) else null
 

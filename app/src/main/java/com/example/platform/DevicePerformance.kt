@@ -87,3 +87,34 @@ object DevicePerformance {
 }
 
 val LocalLowRamDevice = staticCompositionLocalOf { false }
+
+/**
+ * Bounded session cache of artwork URIs that failed to resolve/decode (commonly
+ * MediaStore `content://media/external/audio/albumart/<id>` entries for files
+ * without embedded art such as WhatsApp audio notes). Skipping these URIs
+ * prevents repeated failing ContentResolver IPC calls and FileNotFoundException
+ * storms while scrolling lists or opening the player.
+ */
+object FailedArtworkCache {
+    private const val MAX_ENTRIES = 512
+    private val failedUris = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun isFailed(uri: String?): Boolean {
+        if (uri.isNullOrBlank()) return true
+        return failedUris.contains(uri)
+    }
+
+    fun markFailed(uri: String?) {
+        if (uri.isNullOrBlank()) return
+        if (failedUris.size >= MAX_ENTRIES) {
+            failedUris.clear()
+        }
+        failedUris.add(uri)
+    }
+
+    fun clear(uri: String?) {
+        if (uri.isNullOrBlank()) return
+        failedUris.remove(uri)
+    }
+}
+

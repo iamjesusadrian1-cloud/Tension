@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -135,7 +136,7 @@ object PlaybackRuntime {
     fun ensurePlaybackServiceConnected(context: Context) {
         val appContext = context.applicationContext
         val hasLoadedOrPlaying = _playbackState.value.currentTrack != null || _playbackState.value.isPlaying
-        if (hasLoadedOrPlaying && (!AxiomPlaybackService.isServiceActive() || _playbackState.value.isPlaying)) {
+        if (hasLoadedOrPlaying && !AxiomPlaybackService.isServiceActive()) {
             AxiomPlaybackService.ensureStartedForeground(appContext)
         }
         if (connectedMediaController?.isConnected == true) {
@@ -384,12 +385,14 @@ object PlaybackRuntime {
         }
 
         scope.launch {
+            val trackAndPlayingFlow = controller.playbackState
+                .map { it.currentTrack to it.isPlaying }
+                .distinctUntilChanged()
             combine(
-                controller.playbackState,
+                trackAndPlayingFlow,
                 repo.favoriteUris,
-            ) { playback, favs ->
-                val track = playback.currentTrack
-                Triple(track, playback.isPlaying, track != null && track.contentUri in favs)
+            ) { (track, isPlaying), favs ->
+                Triple(track, isPlaying, track != null && track.contentUri in favs)
             }
                 .distinctUntilChanged()
                 .collect { (track, _, isFavorite) ->

@@ -190,10 +190,11 @@ private fun loadSampledArtworkBitmap(
     albumArtUri: String?,
     contentUri: String?,
 ): Bitmap? {
-    if (!albumArtUri.isNullOrBlank()) {
+    if (!albumArtUri.isNullOrBlank() && !com.example.platform.FailedArtworkCache.isFailed(albumArtUri)) {
         val uri = runCatching { Uri.parse(albumArtUri) }.getOrNull()
         if (uri != null) {
             decodeSampledFromUri(context, uri)?.let { return it }
+            com.example.platform.FailedArtworkCache.markFailed(albumArtUri)
         }
     }
 

@@ -645,10 +645,13 @@ private fun TopTrackGridCard(
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(34.dp),
                 )
-                if (!track.albumArtUri.isNullOrBlank()) {
-                    val req = remember(context, track.albumArtUri) {
+                if (!track.albumArtUri.isNullOrBlank() &&
+                    !com.example.platform.FailedArtworkCache.isFailed(track.albumArtUri)
+                ) {
+                    val artUri = track.albumArtUri
+                    val req = remember(context, artUri) {
                         ImageRequest.Builder(context)
-                            .data(track.albumArtUri)
+                            .data(artUri)
                             .size(320)
                             .build()
                     }
@@ -656,6 +659,7 @@ private fun TopTrackGridCard(
                         model = req,
                         contentDescription = stringResource(R.string.cd_stats_album_cover, track.title),
                         contentScale = ContentScale.Crop,
+                        onError = { com.example.platform.FailedArtworkCache.markFailed(artUri) },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

@@ -371,7 +371,12 @@ class AudioLibraryRepository(private val context: Context) {
             localArtworkUri = localArtworkUri,
         )
 
+        if (localArtworkUri != null) {
+            com.example.platform.FailedArtworkCache.clear(localArtworkUri)
+            com.example.platform.FailedArtworkCache.clear(track.albumArtUri)
+        }
         if (result is com.example.data.lyrics.AudioMetadataWriteResult.EmbeddedInMp3) {
+            com.example.platform.FailedArtworkCache.clear(track.albumArtUri)
             runCatching { refreshMediaStore() }
         }
         result
@@ -1175,7 +1180,11 @@ class AudioLibraryRepository(private val context: Context) {
                         rawAlbum
                     }
                     val albumId = cursor.getLong(albumIdCol)
-                    val artUri = ContentUris.withAppendedId(albumArtBase, albumId).toString()
+                    val artUri = if (albumId > 0L) {
+                        ContentUris.withAppendedId(albumArtBase, albumId).toString()
+                    } else {
+                        null
+                    }
                     val dateAddedSec = if (dateAddedCol >= 0) cursor.getLong(dateAddedCol) else 0L
 
                     tracks.add(

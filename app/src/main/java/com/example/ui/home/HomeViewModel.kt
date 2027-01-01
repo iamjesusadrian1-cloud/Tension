@@ -66,6 +66,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
@@ -293,14 +294,23 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     val pendingDeviceDeleteRequest: StateFlow<PendingDeviceDeleteRequest?> =
         _pendingDeviceDeleteRequest.asStateFlow()
 
-    private val liveAutoMixEngine: AutoMixTransitionEngine by lazy {
-        AutoMixTransitionEngine(context = getApplication())
-    }
-    val liveTransitionState: StateFlow<LiveTransitionUiState> by lazy {
-        liveAutoMixEngine.liveTransitionState
-    }
-    private var activeMixedPlaylistId: Long? = null
+    private var liveAutoMixEngineInstance: AutoMixTransitionEngine? = null
+    private val _liveTransitionState = MutableStateFlow(LiveTransitionUiState())
+    val liveTransitionState: StateFlow<LiveTransitionUiState> = _liveTransitionState.asStateFlow()
+    private val activeMixedPlaylistIdFlow = MutableStateFlow<Long?>(null)
     private var liveTransitionFiredForUri: String? = null
+
+    private fun getOrCreateLiveAutoMixEngine(): AutoMixTransitionEngine {
+        liveAutoMixEngineInstance?.let { return it }
+        return AutoMixTransitionEngine(context = getApplication()).also { engine ->
+            liveAutoMixEngineInstance = engine
+            viewModelScope.launch {
+                engine.liveTransitionState.collect { state ->
+                    _liveTransitionState.value = state
+                }
+            }
+        }
+    }
 
     private val playbackController: PlaybackController
         get() = PlaybackRuntime.getController(getApplication())
@@ -798,32 +808,38 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
-            while (true) {
-                delay(30_000L)
-                val current = localFilterState.value
-                if (current.selectedNavSection == HomeNavSection.SEARCH &&
-                    current.isSearchInputActive &&
-                    current.searchQuery.isBlank()
-                ) {
-                    localFilterState.update { state ->
-                        state.copy(recommendationSeed = nextRecommendationSeed(state.recommendationSeed))
+            localFilterState
+                .map { state ->
+                    state.selectedNavSection == HomeNavSection.SEARCH &&
+                        state.isSearchInputActive &&
+                        state.searchQuery.isBlank()
+                }
+                .distinctUntilChanged()
+                .collectLatest { isSearchIdle ->
+                    if (!isSearchIdle) return@collectLatest
+                    while (true) {
+                        delay(30_000L)
+                        localFilterState.update { state ->
+                            state.copy(recommendationSeed = nextRecommendationSeed(state.recommendationSeed))
+                        }
                     }
                 }
-            }
         }
-        // Live AutoMix watcher for mixed playlists
+        // Live AutoMix watcher: runs ONLY while a mixed playlist is actively selected
         viewModelScope.launch {
-            while (true) {
-                delay(400L)
-                maybeTriggerLiveMixedTransition()
+            activeMixedPlaylistIdFlow.collectLatest { mixedId ->
+                if (mixedId == null) return@collectLatest
+                while (true) {
+                    delay(400L)
+                    maybeTriggerLiveMixedTransition(mixedId)
+                }
             }
         }
     }
 
-    private fun maybeTriggerLiveMixedTransition() {
-        val mixedId = activeMixedPlaylistId ?: return
+    private fun maybeTriggerLiveMixedTransition(mixedId: Long) {
         val playlist = uiState.value.playlists.firstOrNull { it.id == mixedId && it.isMixed } ?: return
-        if (liveAutoMixEngine.liveTransitionState.value.isActive) return
+        if (_liveTransitionState.value.isActive) return
         val pb = playbackController.playbackState.value
         val currentTrack = pb.currentTrack ?: return
         if (!pb.isPlaying || pb.durationMs <= 10_000L) return
@@ -843,7 +859,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             TransitionConfig.defaultFor(currentTrack.contentUri, nextTrack.contentUri)
         }
 
-        val (mixStartA, _, _) = liveAutoMixEngine.resolveMixAnchors(
+        val engine = getOrCreateLiveAutoMixEngine()
+        val (mixStartA, _, _) = engine.resolveMixAnchors(
             trackA = currentTrack,
             trackB = nextTrack,
             config = cfg,
@@ -856,7 +873,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             if (pb.isPlaying) {
                 playbackController.togglePlayPause()
             }
-            liveAutoMixEngine.executeLiveTransition(
+            engine.executeLiveTransition(
                 trackA = currentTrack,
                 trackB = nextTrack,
                 config = cfg,
@@ -1382,9 +1399,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playTrack(track: AudioTrack, queue: List<AudioTrack>, openPlayer: Boolean = true) {
-        activeMixedPlaylistId = null
+        activeMixedPlaylistIdFlow.value = null
         liveTransitionFiredForUri = null
-        liveAutoMixEngine.stopPreview(resetPlayhead = true)
+        liveAutoMixEngineInstance?.stopPreview(resetPlayhead = true)
         playbackController.playTrack(track, queue)
         if (openPlayer) {
             navigateTo(AxiomDestination.PLAYER)
@@ -1398,8 +1415,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         openPlayer: Boolean = true,
     ) {
         liveTransitionFiredForUri = null
-        liveAutoMixEngine.stopPreview(resetPlayhead = true)
-        activeMixedPlaylistId = if (playlist.isMixed) playlist.id else null
+        liveAutoMixEngineInstance?.stopPreview(resetPlayhead = true)
+        activeMixedPlaylistIdFlow.value = if (playlist.isMixed) playlist.id else null
         playbackController.playTrack(track, queue)
         if (openPlayer) {
             navigateTo(AxiomDestination.PLAYER)
@@ -1410,7 +1427,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playTracksInOrder(tracks: List<AudioTrack>) {
-        activeMixedPlaylistId = null
+        activeMixedPlaylistIdFlow.value = null
         val first = tracks.firstOrNull() ?: return
         playbackController.playTrack(first, tracks, markShuffled = false)
         navigateTo(AxiomDestination.PLAYER)
@@ -2438,7 +2455,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
-        runCatching { liveAutoMixEngine.release() }
+        runCatching { liveAutoMixEngineInstance?.release() }
         // PlaybackController lives in PlaybackRuntime + AxiomPlaybackService so background playback persists.
         super.onCleared()
     }

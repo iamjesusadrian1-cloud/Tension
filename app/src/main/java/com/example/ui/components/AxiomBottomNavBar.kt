@@ -122,7 +122,6 @@ fun AxiomBottomNavBar(
                     visibleSections.forEach { section ->
                         val isSelected = section == selectedSection
                         val interactionSource = remember { MutableInteractionSource() }
-                        val isPressed by interactionSource.collectIsPressedAsState()
 
                         val iconTint = if (isSelected) {
                             Color.White

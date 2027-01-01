@@ -163,15 +163,19 @@ fun PlayerScreen(
     var isDragging by remember { mutableStateOf(false) }
     var dragProgress by remember { mutableFloatStateOf(0f) }
 
-    val fallbackPalette = buildFallbackGradientPalette(
-        primary = MaterialTheme.colorScheme.primary,
-        secondary = MaterialTheme.colorScheme.secondary,
-        surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh,
-    )
+    val colorScheme = MaterialTheme.colorScheme
+    val fallbackPalette = remember(colorScheme.primary, colorScheme.secondary, colorScheme.surfaceContainerHigh) {
+        buildFallbackGradientPalette(
+            primary = colorScheme.primary,
+            secondary = colorScheme.secondary,
+            surfaceHigh = colorScheme.surfaceContainerHigh,
+        )
+    }
     val coverPalette by produceState(
         initialValue = fallbackPalette,
         key1 = track?.albumArtUri,
         key2 = track?.contentUri,
+        key3 = fallbackPalette,
     ) {
         value = extractCoverGradientColors(
             context = context,
@@ -181,10 +185,6 @@ fun PlayerScreen(
         )
     }
 
-    val gradTopState = rememberUpdatedState(coverPalette.primary)
-    val gradMidState = rememberUpdatedState(coverPalette.secondary)
-    val gradBotState = rememberUpdatedState(coverPalette.tertiary)
-
     val fgPrimary = Color.White
     val fgSecondary = Color.White.copy(alpha = 0.78f)
     val playCircleBg = Color.White
@@ -193,9 +193,9 @@ fun PlayerScreen(
     val lyricsPillBorder = Color.White.copy(alpha = 0.28f)
     val lyricsPillContent = Color.White
 
-    val gradTop = gradTopState.value
-    val gradMid = gradMidState.value
-    val gradBot = gradBotState.value
+    val gradTop = coverPalette.primary
+    val gradMid = coverPalette.secondary
+    val gradBot = coverPalette.tertiary
     val playerBgBrush = remember(gradTop, gradMid, gradBot) {
         Brush.verticalGradient(
             colorStops = arrayOf(
@@ -397,6 +397,8 @@ fun PlayerScreen(
                             title = track?.title ?: "",
                             modifier = Modifier.fillMaxSize(),
                             cornerRadius = 22,
+                            decodeSizePx = if (isLowRam) 512 else 720,
+                            fallbackIconSize = 68.dp,
                         )
                     }
                 }
@@ -881,19 +883,17 @@ private fun PlayerSyncedLyricBanner(
 ) {
     val positionMs by positionMsFlow.collectAsStateWithLifecycle()
     val effectivePositionMs = if (isDragging) dragProgress.toLong() else positionMs
-    val activeSyncedLine by remember(syncedLines, effectivePositionMs) {
-        derivedStateOf {
-            var current: String? = null
-            for (line in syncedLines) {
-                val ts = line.timestampMs ?: continue
-                if (ts <= effectivePositionMs) {
-                    current = line.text
-                } else {
-                    break
-                }
+    val activeSyncedLine = remember(syncedLines, effectivePositionMs) {
+        var current: String? = null
+        for (line in syncedLines) {
+            val ts = line.timestampMs ?: continue
+            if (ts <= effectivePositionMs) {
+                current = line.text
+            } else {
+                break
             }
-            current
         }
+        current
     }
 
     activeSyncedLine.let { lineText ->

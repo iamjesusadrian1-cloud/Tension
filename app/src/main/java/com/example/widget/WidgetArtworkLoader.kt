@@ -24,10 +24,16 @@ object WidgetArtworkLoader {
         context: Context,
         artworkUriString: String?,
     ): Bitmap? = withContext(Dispatchers.IO) {
-        if (artworkUriString.isNullOrBlank()) return@withContext null
+        if (artworkUriString.isNullOrBlank() || com.example.platform.FailedArtworkCache.isFailed(artworkUriString)) {
+            return@withContext null
+        }
         val uri = runCatching { Uri.parse(artworkUriString) }.getOrNull() ?: return@withContext null
 
-        val rawBitmap = decodeSampledBitmap(context, uri) ?: return@withContext null
+        val rawBitmap = decodeSampledBitmap(context, uri)
+        if (rawBitmap == null) {
+            com.example.platform.FailedArtworkCache.markFailed(artworkUriString)
+            return@withContext null
+        }
         val rounded = runCatching {
             createRoundedSquareBitmap(rawBitmap, TARGET_SIZE_PX, CORNER_RADIUS_PX)
         }.getOrNull()

@@ -47,7 +47,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.platform.FailedArtworkCache
 import com.example.platform.LocalLowRamDevice
 import com.example.R
 import com.example.model.AudioTrack
@@ -111,6 +114,7 @@ fun TrackArtwork(
     imageBytes: ByteArray? = null,
     imageCacheKey: String? = null,
     decodeSizePx: Int = 168,
+    fallbackIconSize: Dp = 24.dp,
 ) {
     val shape = when (cornerRadius) {
         12 -> ArtworkShape12
@@ -120,9 +124,16 @@ fun TrackArtwork(
     }
     val context = LocalContext.current
     val isLowRam = LocalLowRamDevice.current
+    val hasBytes = imageBytes != null && imageBytes.isNotEmpty()
+    val validUri = if (!hasBytes && !albumArtUri.isNullOrBlank() && !FailedArtworkCache.isFailed(albumArtUri)) {
+        albumArtUri
+    } else {
+        null
+    }
+    var loadFailed by remember(validUri, imageBytes) { mutableStateOf(false) }
     val modelData: Any? = when {
-        imageBytes != null && imageBytes.isNotEmpty() -> imageBytes
-        !albumArtUri.isNullOrBlank() -> albumArtUri
+        hasBytes -> imageBytes
+        validUri != null && !loadFailed -> validUri
         else -> null
     }
     Box(
@@ -148,16 +159,24 @@ fun TrackArtwork(
                 model = request,
                 contentDescription = stringResource(R.string.cd_album_art, title),
                 contentScale = ContentScale.Crop,
+                onError = {
+                    if (validUri != null) {
+                        FailedArtworkCache.markFailed(validUri)
+                    }
+                    loadFailed = true
+                },
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
-            ArtworkFallback()
+            ArtworkFallback(iconSize = fallbackIconSize)
         }
     }
 }
 
 @Composable
-private fun ArtworkFallback() {
+private fun ArtworkFallback(
+    iconSize: Dp = 24.dp,
+) {
     val primaryColor = MaterialTheme.colorScheme.primary
     val surfaceVariant = MaterialTheme.colorScheme.surfaceVariant
     val isLowRam = LocalLowRamDevice.current
@@ -187,7 +206,7 @@ private fun ArtworkFallback() {
             imageVector = Icons.Rounded.MusicNote,
             contentDescription = null,
             tint = primaryColor,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(iconSize),
         )
     }
 }
@@ -255,22 +274,27 @@ fun MiniPlayer(
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         // Full-bleed left album art smoothly dissolving left-to-right into dark charcoal
+                        val rawArtUri = track.albumArtUri
+                        val canLoadArt = !rawArtUri.isNullOrBlank() && !FailedArtworkCache.isFailed(rawArtUri)
+                        var miniArtFailed by remember(rawArtUri) { mutableStateOf(false) }
+                        val hasMiniArtwork = canLoadArt && !miniArtFailed
+
                         Box(
                             modifier = Modifier
-                                .width(126.dp)
+                                .width(if (hasMiniArtwork) 126.dp else 66.dp)
                                 .fillMaxHeight()
                                 .align(Alignment.CenterStart),
                         ) {
-                            val artUri = track.albumArtUri
                             val title = track.title
                             Box(modifier = Modifier.fillMaxSize()) {
-                                ArtworkFallback()
-                                if (!artUri.isNullOrBlank()) {
+                                if (!hasMiniArtwork) {
+                                    ArtworkFallback(iconSize = 24.dp)
+                                } else {
                                     val decodeW = if (isLowRam) 220 else 260
                                     val decodeH = if (isLowRam) 132 else 148
-                                    val miniReq = remember(context, artUri, decodeW, decodeH, isLowRam) {
+                                    val miniReq = remember(context, rawArtUri, decodeW, decodeH, isLowRam) {
                                         ImageRequest.Builder(context)
-                                            .data(artUri)
+                                            .data(rawArtUri)
                                             .size(decodeW, decodeH)
                                             .allowRgb565(isLowRam)
                                             .crossfade(false)
@@ -280,13 +304,17 @@ fun MiniPlayer(
                                         model = miniReq,
                                         contentDescription = stringResource(R.string.cd_album_art, title),
                                         contentScale = ContentScale.Crop,
+                                        onError = {
+                                            FailedArtworkCache.markFailed(rawArtUri)
+                                            miniArtFailed = true
+                                        },
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }
                             }
                         }
 
-                        if (!track.albumArtUri.isNullOrBlank()) {
+                        if (hasMiniArtwork) {
                             // Horizontal fade mask from left artwork seamlessly into solid MiniPlayerCardColor
                             Box(
                                 modifier = Modifier
